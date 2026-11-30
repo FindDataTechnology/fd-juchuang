@@ -37,12 +37,34 @@ import os
 import sqlite3
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import ledger, llm
+from . import ledger, llm, quota
+
+try:  # 正式路径：auth.py 的 require_user（含审计留痕）
+    from .auth import require_user
+except Exception:  # 并行开发期兜底（与 screenplay 同款）
+    def require_user(request: Request) -> str:  # type: ignore[misc]
+        return request.headers.get("x-user-id", "anonymous")
 
 router = APIRouter(prefix="/api/v1/pipeline", tags=["pipeline"])
+
+
+@router.get("/usage")
+def my_usage(user_id: str = Depends(require_user)) -> dict:
+    """当前用户的生成用量与本额度（按滚动自然月）；0 上限表示不限。"""
+    conn = connect()
+    try:
+        return {
+            "user_id": user_id, "period": "month",
+            "image": {"used": quota.used(conn, user_id, "image"),
+                      "cap": quota.cap("image")},
+            "video": {"used": quota.used(conn, user_id, "video"),
+                      "cap": quota.cap("video")},
+        }
+    finally:
+        conn.close()
 
 # ---------------------------------------------------------------- 常量
 
@@ -1132,10 +1154,12 @@ def _record_shot_image(conn: sqlite3.Connection, scene_id: int, shot_idx: int,
 
 
 @router.post("/generate/{storyboard_id}")
-def execute_generation(storyboard_id: int, body: GenerateRequest | None = None) -> dict:
+def execute_generation(storyboard_id: int, body: GenerateRequest | None = None,
+                        user_id: str = Depends(require_user)) -> dict:
     """按计划逐镜出图（task 4.1）。
 
     上限是**硬门**：超了在发起任何付费调用前拒绝（spec「逐镜调用需先确认额度」）。
+    每用户额度同样前置硬门（402）；成功后按 user_id 记账。
     部分失败保留已成功的，逐镜报错，不做整体回滚。
     """
     from . import vaas_client
@@ -1155,6 +1179,8 @@ def execute_generation(storyboard_id: int, body: GenerateRequest | None = None) 
                        f"请缩小范围或调高 max_calls（每一镜都是一次付费调用）",
             )
 
+        quota.check(conn, user_id, "image", len(targets))
+
         results, failures = [], []
         for shot in targets:
             try:
@@ -1171,6 +1197,7 @@ def execute_generation(storyboard_id: int, body: GenerateRequest | None = None) 
             results.append({"shot_idx": shot["shot_idx"], "asset_id": asset_id,
                             "file_paths": out.get("file_paths") or [],
                             "download_url": out.get("download_url")})
+        quota.record(conn, user_id, "image", len(results))
         conn.commit()
     finally:
         conn.close()
@@ -1186,7 +1213,7 @@ class EditRequest(BaseModel):
 
 @router.post("/shots/{storyboard_id}/{shot_idx}/edit")
 def execute_edit(storyboard_id: int, shot_idx: int,
-                 body: EditRequest) -> dict:
+                 body: EditRequest, user_id: str = Depends(require_user)) -> dict:
     """对某一镜当前图做精细化修改（task 4.2）。
 
     「改这一镜」只动这一镜：源必须是该镜已生成的图，否则没有可改的东西。
@@ -1209,6 +1236,7 @@ def execute_edit(storyboard_id: int, shot_idx: int,
         # 编辑键与生成键必须不同（含源资产 + 指令），否则「改 A」会命中「生成 A」
         key = _idempotency_key(storyboard_id, shot_idx, body.instruction,
                               "edit", source, "")
+        quota.check(conn, user_id, "image", 1)
         try:
             out = vaas_client.edit_image(
                 source=source, instruction=body.instruction, mask=body.mask,
@@ -1219,6 +1247,7 @@ def execute_edit(storyboard_id: int, shot_idx: int,
         new_id = out.get("id") or ""
         _record_shot_image(conn, storyboard_id, shot_idx, new_id,
                            out.get("slug"), key)
+        quota.record(conn, user_id, "image", 1)
         conn.commit()
     finally:
         conn.close()
@@ -1285,7 +1314,8 @@ def _shots_for(scene_id: int, conn: sqlite3.Connection) -> list[dict]:
 
 
 @router.post("/video/{storyboard_id}")
-def create_video(storyboard_id: int, body: VideoRequest) -> dict:
+def create_video(storyboard_id: int, body: VideoRequest,
+                 user_id: str = Depends(require_user)) -> dict:
     """分镜 → 成片。两条路各自可算成本、各自可降级（design D1）。"""
     from . import storyboard_render, vaas_client
 
@@ -1317,11 +1347,11 @@ def create_video(storyboard_id: int, body: VideoRequest) -> dict:
         )
 
     if body.route == "render":
-        return _video_render(storyboard_id, plan)
-    return _video_i2v(storyboard_id, plan, shots, images, body)
+        return _video_render(storyboard_id, plan, user_id)
+    return _video_i2v(storyboard_id, plan, shots, images, body, user_id)
 
 
-def _video_render(storyboard_id: int, plan: dict) -> dict:
+def _video_render(storyboard_id: int, plan: dict, user_id: str = "anonymous") -> dict:
     from . import vaas_client
 
     slug = f"jc-carousel-{storyboard_id}"
@@ -1336,6 +1366,12 @@ def _video_render(storyboard_id: int, plan: dict) -> dict:
     # render_video 回的是 `file_path`（单数）——与 generate_* 的 `file_paths` 不同形状。
     # 2026-11-22 实测：按 file_paths 取会拿到空数组，看起来像「渲染没出片」。
     fpath = out.get("file_path")
+    _qconn = connect()
+    try:
+        quota.record(_qconn, user_id, "render", 1)
+        _qconn.commit()
+    finally:
+        _qconn.close()
     return {
         "storyboard_id": storyboard_id,
         "route": "render",
@@ -1351,7 +1387,8 @@ def _video_render(storyboard_id: int, plan: dict) -> dict:
 
 
 def _video_i2v(storyboard_id: int, plan: dict, shots: list[dict],
-               images: dict[int, str], body: VideoRequest) -> dict:
+               images: dict[int, str], body: VideoRequest,
+               user_id: str = "anonymous") -> dict:
     from . import vaas_client
 
     caps = vaas_client.video_capabilities()
@@ -1387,7 +1424,15 @@ def _video_i2v(storyboard_id: int, plan: dict, shots: list[dict],
             "note": "确认后再提交（confirm=true）",
         }
 
+    est_seconds = sum(int(s.get("duration_sec") or 3) for s in targets)
+    _qconn = connect()
+    try:
+        quota.check(_qconn, user_id, "video", est_seconds)
+    finally:
+        _qconn.close()
+
     submitted, failures = [], []
+    used_sec = 0
     for shot in targets:
         idx = shot["idx"]
         prompt = (shot.get("visual") or shot.get("action") or shot.get("line") or "").strip() \
@@ -1404,6 +1449,13 @@ def _video_i2v(storyboard_id: int, plan: dict, shots: list[dict],
             continue
         submitted.append({"shot_idx": idx, "job_id": out.get("job_id"),
                           "provider_task_id": out.get("provider_task_id")})
+        used_sec += int(shot.get("duration_sec") or 3)
+    _qconn = connect()
+    try:
+        quota.record(_qconn, user_id, "video", used_sec)
+        _qconn.commit()
+    finally:
+        _qconn.close()
     return {
         "storyboard_id": storyboard_id, "route": "i2v", "confirmed": True,
         "submitted": submitted, "failures": failures,

@@ -1160,6 +1160,16 @@ def _record_shot_image(conn: sqlite3.Connection, scene_id: int, shot_idx: int,
     )
 
 
+def _existing_shot_images(conn: sqlite3.Connection,
+                          scene_id: int) -> dict[int, tuple[str, str]]:
+    """{shot_idx: (asset_id, idempotency_key)}，用于幂等重放判定。"""
+    rows = conn.execute(
+        "SELECT shot_idx, asset_id, idempotency_key FROM shot_image WHERE scene_id=?",
+        (scene_id,),
+    ).fetchall()
+    return {r[0]: (r[1], r[2]) for r in rows}
+
+
 @router.post("/generate/{storyboard_id}")
 def execute_generation(storyboard_id: int, body: GenerateRequest | None = None,
                         user_id: str = Depends(require_user)) -> dict:
@@ -1179,17 +1189,30 @@ def execute_generation(storyboard_id: int, body: GenerateRequest | None = None,
         wanted = set(body.shot_idxs) if body.shot_idxs else None
         targets = [s for s in all_shots if wanted is None or s["shot_idx"] in wanted]
 
-        if len(targets) > body.max_calls:
+        # 幂等重放：同键已出图的镜不再调上游、不重复计费（task 4.4）。
+        # 计划键跨重复调用稳定（_plan_for 读的是 /prompts 存下的 payload）。
+        existing = _existing_shot_images(conn, storyboard_id)
+        to_run, reused = [], []
+        for s in targets:
+            e = existing.get(s["shot_idx"])
+            (reused if e and e[1] == s["idempotency_key"] else to_run).append(s)
+
+        if len(to_run) > body.max_calls:
             raise HTTPException(
                 status_code=400,
-                detail=f"本次要生成 {len(targets)} 镜，超过上限 {body.max_calls}；"
+                detail=f"本次要生成 {len(to_run)} 镜，超过上限 {body.max_calls}；"
                        f"请缩小范围或调高 max_calls（每一镜都是一次付费调用）",
             )
 
-        quota.check(conn, user_id, "image", len(targets))
+        quota.check(conn, user_id, "image", len(to_run))
 
         results, failures = [], []
-        for shot in targets:
+        for s in reused:  # 命中既有产物：回填，不调上游、不计费
+            results.append({"shot_idx": s["shot_idx"],
+                            "asset_id": existing[s["shot_idx"]][0],
+                            "file_paths": [], "download_url": None})
+        generated = 0
+        for shot in to_run:
             try:
                 out = vaas_client.generate_image(
                     prompt=shot["prompt"], slug=shot.get("slug"), user=user_id,
@@ -1204,7 +1227,9 @@ def execute_generation(storyboard_id: int, body: GenerateRequest | None = None,
             results.append({"shot_idx": shot["shot_idx"], "asset_id": asset_id,
                             "file_paths": out.get("file_paths") or [],
                             "download_url": out.get("download_url")})
-        quota.record(conn, user_id, "image", len(results))
+            generated += 1
+        results.sort(key=lambda r: r["shot_idx"])
+        quota.record(conn, user_id, "image", generated)
         conn.commit()
     finally:
         conn.close()

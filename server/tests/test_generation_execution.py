@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from fd_juchuang_api import pipeline, vaas_client
+from fd_juchuang_api import pipeline, quota, vaas_client
 from fd_juchuang_api.main import app
 
 
@@ -74,9 +74,13 @@ def test_repeat_generate_records_once_per_shot(client, ready, monkeypatch):
     try:
         n = conn.execute("SELECT COUNT(*) FROM shot_image WHERE scene_id=?",
                          (ready,)).fetchone()[0]
+        # 重复点击同键只调一次上游、不重复计费（task 4.4 的真契约）
+        used = quota.used(conn, "user_a", "image")
     finally:
         conn.close()
     assert n == 1
+    assert len(calls) == 1, "重复点击同键不得产生第二次上游调用"
+    assert used == 1, "重复点击同键不得重复计费"
 
 
 def test_partial_failure_keeps_successes(client, ready, monkeypatch):

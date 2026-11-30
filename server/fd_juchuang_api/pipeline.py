@@ -68,6 +68,8 @@ def my_usage(user_id: str = Depends(require_user)) -> dict:
                       "cap": quota.cap("image")},
             "video": {"used": quota.used(conn, user_id, "video"),
                       "cap": quota.cap("video")},
+            "render": {"used": quota.used(conn, user_id, "render"),
+                       "cap": quota.cap("render")},
             "upstream": vaas_client.usage_summary(owner=owner),
         }
     finally:

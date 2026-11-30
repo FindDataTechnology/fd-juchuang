@@ -1188,7 +1188,7 @@ def execute_generation(storyboard_id: int, body: GenerateRequest | None = None,
     try:
         plan = _plan_for(storyboard_id, conn)
         all_shots = plan["shots"]
-        wanted = set(body.shot_idxs) if body.shot_idxs else None
+        wanted = set(body.shot_idxs) if body.shot_idxs is not None else None
         targets = [s for s in all_shots if wanted is None or s["shot_idx"] in wanted]
 
         # 幂等重放：同键已出图的镜不再调上游、不重复计费（task 4.4）。
@@ -1421,6 +1421,12 @@ def _video_render(storyboard_id: int, plan: dict, user_id: str = "anonymous") ->
     }
 
 
+def _i2v_seconds(shot: dict) -> int:
+    """每镜计费/请求时长：至少 1 秒。亚秒时长 int() 会变 0——
+    既不预检额度、上游又按默认时长真付费生成、本地记 0 秒（额度旁路）。"""
+    return max(1, math.ceil(float(shot.get("duration_sec") or 3)))
+
+
 def _video_i2v(storyboard_id: int, plan: dict, shots: list[dict],
                images: dict[int, str], body: VideoRequest,
                user_id: str = "anonymous") -> dict:
@@ -1441,7 +1447,7 @@ def _video_i2v(storyboard_id: int, plan: dict, shots: list[dict],
                     "reason": "first_frame_unverified"},
         )
 
-    wanted = set(body.shot_idxs) if body.shot_idxs else None
+    wanted = set(body.shot_idxs) if body.shot_idxs is not None else None
     targets = [s for s in shots if wanted is None or s["idx"] in wanted]
     if len(targets) > body.max_calls:
         raise HTTPException(
@@ -1454,12 +1460,12 @@ def _video_i2v(storyboard_id: int, plan: dict, shots: list[dict],
         return {
             "storyboard_id": storyboard_id, "route": "i2v", "confirmed": False,
             "estimated_calls": len(targets),
-            "estimated_seconds": sum(int(s.get("duration_sec") or 3) for s in targets),
+            "estimated_seconds": sum(_i2v_seconds(s) for s in targets),
             "cost": "per_second",
             "note": "确认后再提交（confirm=true）",
         }
 
-    est_seconds = sum(int(s.get("duration_sec") or 3) for s in targets)
+    est_seconds = sum(_i2v_seconds(s) for s in targets)
     _qconn = connect()
     try:
         quota.check(_qconn, user_id, "video", est_seconds)
@@ -1476,7 +1482,7 @@ def _video_i2v(storyboard_id: int, plan: dict, shots: list[dict],
             out = vaas_client.submit_video(
                 prompt=prompt,
                 first_frame=images.get(idx),
-                duration=int(shot.get("duration_sec") or 3),
+                duration=_i2v_seconds(shot),
                 slug=f"jc-i2v-{storyboard_id}-{idx}",
                 user=user_id,
             )
@@ -1485,7 +1491,7 @@ def _video_i2v(storyboard_id: int, plan: dict, shots: list[dict],
             continue
         submitted.append({"shot_idx": idx, "job_id": out.get("job_id"),
                           "provider_task_id": out.get("provider_task_id")})
-        used_sec += int(shot.get("duration_sec") or 3)
+        used_sec += _i2v_seconds(shot)
     _qconn = connect()
     try:
         quota.record(_qconn, user_id, "video", used_sec)

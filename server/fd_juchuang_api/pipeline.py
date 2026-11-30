@@ -53,15 +53,22 @@ router = APIRouter(prefix="/api/v1/pipeline", tags=["pipeline"])
 
 @router.get("/usage")
 def my_usage(user_id: str = Depends(require_user)) -> dict:
-    """当前用户的生成用量与本额度（按滚动自然月）；0 上限表示不限。"""
+    """当前用户的生成用量与本额度（按滚动自然月）；0 上限表示不限。
+
+    local = 剧创侧记账（402 前置闸用的口径）；upstream = VAAS 上游权威的按用户
+    用量与计价（读不到时为 available=False，不影响 local）。
+    """
+    from . import vaas_client
     conn = connect()
     try:
+        owner = user_id if isinstance(user_id, str) else None
         return {
             "user_id": user_id, "period": "month",
             "image": {"used": quota.used(conn, user_id, "image"),
                       "cap": quota.cap("image")},
             "video": {"used": quota.used(conn, user_id, "video"),
                       "cap": quota.cap("video")},
+            "upstream": vaas_client.usage_summary(owner=owner),
         }
     finally:
         conn.close()

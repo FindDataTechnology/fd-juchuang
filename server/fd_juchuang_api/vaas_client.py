@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any
 
@@ -309,3 +310,39 @@ def asset_file_path(asset_id: str, user: str | None = None) -> str | None:
     if not p and user and _forwarded_user(user) != _forwarded_user(None):
         p = _get(None)  # 旧资产归 service 身份
     return p
+
+
+def usage_summary(owner: str | None = None, since: str | None = None,
+                  until: str | None = None) -> dict:
+    """VAAS 上游按用户用量（GET /usage/summary，含计价）。只读、失败不抛。
+
+    用于把"上游权威的按用户用量/花费"透到剧创 /usage。VAAS 路由返回全 owner 的
+    汇总（service bearer 保护），这里按 owner 过滤；任何失败返回 available=False，
+    让调用方回退到本地镜像，不影响主流程。
+    """
+    cfg = _config()
+    if cfg is None:
+        return {"available": False, "items": []}
+    url, token = cfg
+    base = url.rstrip("/")
+    if base.endswith("/mcp"):
+        base = base[:-4]
+    elif "/mcp" in base:
+        base = base.split("/mcp", 1)[0]
+    q = {k: v for k, v in (("since", since), ("until", until)) if v}
+    full = base + "/usage/summary" + ("?" + urllib.parse.urlencode(q) if q else "")
+    req = urllib.request.Request(full, headers={"Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            doc = json.loads(r.read().decode("utf-8", "replace"))
+    except Exception:  # noqa: BLE001 —— 上游用量读不到不该影响 /usage 主流程
+        return {"available": False, "items": []}
+    items = doc.get("items") or []
+    if isinstance(owner, str) and owner:
+        items = [row for row in items if row.get("owner") == owner]
+    return {
+        "available": True,
+        "items": items,
+        "total_amount": round(sum(float(r.get("amount") or 0) for r in items), 6),
+        "currency": doc.get("currency", "CNY"),
+    }

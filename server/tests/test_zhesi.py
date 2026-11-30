@@ -371,3 +371,11 @@ def test_kernel_state_table_shape(tmp_path, monkeypatch):
         )}
     conn.close()
     assert "kernel_state" in screenplay_tables
+
+
+def test_fetch_cards_non_object_payload_degrades(monkeypatch):
+    """合法 JSON 但非对象（[]/字符串/数字）须按坏负载降级为 Unavailable，不得 500。"""
+    for bad in ([], "oops", 5):
+        _patch_get(monkeypatch, lambda *a, _b=bad, **k: _Resp(200, _b))
+        with pytest.raises(zhesi_client.Unavailable):
+            zhesi_client.fetch_cards("tok-a")

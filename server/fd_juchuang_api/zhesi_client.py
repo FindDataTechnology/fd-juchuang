@@ -75,6 +75,9 @@ def fetch_cards(token: str) -> tuple[list[dict], list[dict]]:
         data = resp.json()
     except ValueError as exc:
         raise Unavailable("zhesi contract: invalid json") from exc
+    if not isinstance(data, dict):
+        # 合法 JSON 但非对象（[]/null/字符串）：下文 .get 会 AttributeError，须按坏负载降级
+        raise Unavailable("zhesi contract: payload not object")
 
     version = str(data.get("contract_version", ""))
     if version not in SUPPORTED_CONTRACT_VERSIONS:

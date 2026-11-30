@@ -565,3 +565,30 @@ def test_migrate_adds_exchange_columns_to_legacy_db(tmp_path, monkeypatch):
         assert row["action"] is None and row["transition"] is None
     finally:
         conn.close()
+
+
+def test_replace_import_prunes_stale_storyboard_refs(client):
+    """replace 重建场次会复用 rowid，残留 storyboard 不得「再挂」到新场次上。"""
+    ids = _seed(client)
+    pid = ids["pid"]
+    conn = pipeline.connect()
+    try:
+        with conn:
+            conn.execute(
+                "INSERT INTO storyboard (scene_id, idx, shot) VALUES (?,?,?)",
+                (ids["s1"]["id"], 0, json.dumps({"idx": 0, "visual": "旧"}, ensure_ascii=False)),
+            )
+    finally:
+        conn.close()
+
+    text = _export_fountain(client, pid)
+    _import_fountain(client, pid, text, mode="replace")
+
+    conn = pipeline.connect()
+    try:
+        n = conn.execute(
+            "SELECT COUNT(*) FROM storyboard sb JOIN scenes s ON sb.scene_id=s.id"
+            " WHERE s.project_id=?", (pid,)).fetchone()[0]
+    finally:
+        conn.close()
+    assert n == 0, "replace 后不得残留指向新场次的旧分镜行"

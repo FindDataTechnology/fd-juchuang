@@ -406,3 +406,15 @@ def test_restore_preserves_bound_asset(client):
     assert r.status_code == 200, r.text
     got = client.get(base, headers=A).json()
     assert got["asset_id"] == "asset-1"
+
+
+def test_whitespace_only_required_text_rejected(client):
+    """纯空白标题/名称/台词须 422，不得落库成空串。"""
+    assert client.post("/api/v1/screenplay/projects", headers=A,
+                       json={"title": "   "}).status_code == 422
+    pid = _mk_project(client)["id"]
+    assert client.post(f"/api/v1/screenplay/projects/{pid}/characters", headers=A,
+                       json={"name": "   ",
+                             "appearance": {"年龄感": "x", "体型": "y"}}).status_code == 422
+    assert client.post(f"/api/v1/screenplay/projects/{pid}/scenes", headers=A,
+                       json={"title": " "}).status_code == 422

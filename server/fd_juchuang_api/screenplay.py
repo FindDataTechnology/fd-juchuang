@@ -28,10 +28,14 @@ import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+# 必填文本：先 strip 再校验非空——否则纯空白过 min_length=1，落库被 strip 成 ""。
+# 与 ConflictModel 显式拒绝空白立场的意图一致。
+NonEmptyStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 from . import fountain
 
@@ -189,20 +193,20 @@ class StanceModel(BaseModel):
     """角色立场卡：position 必填；reasons/source 可空（source 指向哲思立场卡）。"""
 
     model_config = ConfigDict(extra="forbid")
-    position: str = Field(min_length=1)
+    position: NonEmptyStr
     reasons: str | None = None
     source: str | None = None
 
 
 class ProjectIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    title: str = Field(min_length=1)
+    title: NonEmptyStr
     logline: str | None = None
 
 
 class ProjectPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    title: str | None = None
+    title: NonEmptyStr | None = None
     logline: str | None = None
 
 
@@ -222,7 +226,7 @@ def _normalize_appearance(raw: dict[str, str]) -> dict[str, str]:
 
 class CharacterIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    name: str = Field(min_length=1)
+    name: NonEmptyStr
     appearance: dict[str, str]
     stance: StanceModel | None = None
 
@@ -234,7 +238,7 @@ class CharacterIn(BaseModel):
 
 class CharacterPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    name: str | None = None
+    name: NonEmptyStr | None = None
     appearance: dict[str, str] | None = None
     stance: StanceModel | None = None
 
@@ -247,7 +251,7 @@ class CharacterPatch(BaseModel):
 
 class SceneIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    title: str = Field(min_length=1)
+    title: NonEmptyStr
     synopsis: str | None = None
     action: str | None = None
     transition: str | None = None
@@ -256,7 +260,7 @@ class SceneIn(BaseModel):
 
 class ScenePatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    title: str | None = None
+    title: NonEmptyStr | None = None
     synopsis: str | None = None
     action: str | None = None
     transition: str | None = None
@@ -267,14 +271,14 @@ class ScenePatch(BaseModel):
 class LineIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     speaker_id: int
-    text: str = Field(min_length=1)
+    text: NonEmptyStr
     parenthetical: str | None = None
 
 
 class LinePatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     speaker_id: int | None = None
-    text: str | None = None
+    text: NonEmptyStr | None = None
     parenthetical: str | None = None
     idx: int | None = Field(default=None, ge=1)
 
@@ -936,7 +940,7 @@ class ImportDocumentIn(BaseModel):
     """导入请求体：``text`` 为 Fountain 文本或 FDX XML。"""
 
     model_config = ConfigDict(extra="forbid")
-    text: str = Field(min_length=1)
+    text: NonEmptyStr
     mode: str = Field(default="merge", pattern="^(merge|replace)$")
 
 
@@ -1029,9 +1033,17 @@ def _merge_parsed_document(conn: sqlite3.Connection, pid: int, parsed: dict,
             "field": "scenes.conflict/storyboard",
             "reason": "replace 模式删除并重建场次，场次张力标注与分镜引用无法保留",
         })
+        # scenes.id 是复用 rowid：删后重建的新场次会拿到旧 id，而 storyboard/shot_image
+        # 无外键级联，残留行会「再挂」到新场次上（静默显示旧分镜/旧图）。先按旧 id 清掉。
+        _old_scene_ids = [int(e["id"]) for e in existing]
+        for _tbl in ("storyboard", "shot_image"):
+            if _old_scene_ids and conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                    (_tbl,)).fetchone():
+                conn.executemany(f"DELETE FROM {_tbl} WHERE scene_id=?",
+                                 [(_i,) for _i in _old_scene_ids])
         conn.execute("DELETE FROM scenes WHERE project_id=?", (pid,))
         existing = []
-
     by_title: dict[str, list[dict]] = {}
     for row in existing:
         by_title.setdefault(_normalize_scene_title(row["title"]), []).append(row)

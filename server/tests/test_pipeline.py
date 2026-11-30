@@ -702,3 +702,19 @@ def test_load_scene_bundle_against_real_screenplay(monkeypatch) -> None:
     with pytest.raises(HTTPException) as err:
         _REAL_LOAD_SCENE_BUNDLE(424242)
     assert err.value.status_code == 404
+
+
+def test_normalize_bundle_preserves_asset_id_for_references() -> None:
+    """已绑定的资产 id 不得在归一化时丢弃：引用计划与幂等键都依赖它。"""
+    bundle = pipeline._normalize_bundle({
+        "scene": {"id": SCENE_ID, "heading": "内景", "asset_id": "scene-asset-1"},
+        "lines": [],
+        "characters": [{"id": 101, "name": "沈青梧",
+                        "appearance": {"年龄感": "中年"}, "asset_id": "char-asset-1"}],
+        "props": [],
+    }, SCENE_ID)
+    assert bundle["scene"]["asset_id"] == "scene-asset-1"
+    assert bundle["characters"][0]["asset_id"] == "char-asset-1"
+    shot = {"idx": 1, "line_speaker": "沈青梧", "visual": "对峙"}
+    refs = pipeline._reference_ids(bundle, shot, pipeline._characters_by_id(bundle))
+    assert "char-asset-1" in refs and "scene-asset-1" in refs

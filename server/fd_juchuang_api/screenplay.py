@@ -877,17 +877,20 @@ def restore_version(pid: int, vid: int, user_id: str = Depends(require_user)) ->
             for c in characters:
                 conn.execute(
                     "INSERT INTO characters (id, project_id, name, appearance, stance,"
-                    " created_at) VALUES (?,?,?,?,?,?)",
+                    " asset_id, asset_slug, created_at) VALUES (?,?,?,?,?,?,?,?)",
                     (c["id"], pid, c["name"], _dumps(c["appearance"]),
-                     _dumps(c.get("stance")), c["created_at"]),
+                     _dumps(c.get("stance")), c.get("asset_id"),
+                     c.get("asset_slug"), c["created_at"]),
                 )
             for s in scenes:
                 conn.execute(
                     "INSERT INTO scenes (id, project_id, idx, title, synopsis, action,"
-                    " transition, conflict, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                    " transition, conflict, asset_id, asset_slug, created_at)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                     (s["id"], pid, s["idx"], s["title"], s.get("synopsis"),
                      s.get("action"), s.get("transition"),
-                     _dumps(s.get("conflict")), s["created_at"]),
+                     _dumps(s.get("conflict")), s.get("asset_id"),
+                     s.get("asset_slug"), s["created_at"]),
                 )
                 for ln in s.get("lines", []):
                     conn.execute(

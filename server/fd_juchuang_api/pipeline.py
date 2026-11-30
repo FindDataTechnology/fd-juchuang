@@ -318,25 +318,34 @@ def _normalize_bundle(bundle: Any, scene_id: int) -> dict:
                   "elements_set", "style_elements"))
         model_sheet = _norm_elements(
             _pick(item, "model_sheet_elements", "model_sheet", "sheet_elements"))
-        characters.append({
+        char = {
             "id": int(cid),
             "name": str(name).strip(),
             "appearance_elements": appearance,
             # model sheet 锁定要素：显式给出则用显式版，否则与角色要素集同源
             "model_sheet_elements": model_sheet or list(appearance),
-        })
+        }
+        # 已绑定的生成侧资产标识（_reference_ids / 幂等键要用）；未绑定不加键，保持原形态
+        _aid = _pick(item, "asset_id")
+        if _aid:
+            char["asset_id"] = _aid
+        characters.append(char)
 
     heading = str(_pick(scene, "heading", "scene_heading", "title",
                         "name", default=f"场次 {scene_id}"))
     synopsis = str(_pick(scene, "synopsis", "summary", "description", default=""))
 
+    scene_dict = {
+        "id": int(_pick(scene, "id", default=scene_id)),
+        "heading": heading,
+        "synopsis": synopsis,
+        "art_bible_elements": _scene_art_bible_elements(scene, heading, synopsis),
+    }
+    _said = _pick(scene, "asset_id")
+    if _said:
+        scene_dict["asset_id"] = _said
     return {
-        "scene": {
-            "id": int(_pick(scene, "id", default=scene_id)),
-            "heading": heading,
-            "synopsis": synopsis,
-            "art_bible_elements": _scene_art_bible_elements(scene, heading, synopsis),
-        },
+        "scene": scene_dict,
         "lines": lines,
         "characters": characters,
         "props": _normalize_props(bundle),

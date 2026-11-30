@@ -1295,10 +1295,12 @@ def _assess_payoff(builder: _DimBuilder, script: dict) -> None:
     entry = builder.entry("payoff.cliffhanger")
     if script["lines"]:
         entry.checked = 1
-        last_scene = scenes[-1]
+        # 集末最后一句可能不在末场（末场可以是纯动作/空台词）；取真正含台词的最后一场，
+        # 转场仍以真实末场为准。直接 scenes[-1]["lines"][-1] 会在末场无台词时 IndexError→500。
+        last_scene = next((s for s in reversed(scenes) if s["lines"]), scenes[-1])
         last_line = last_scene["lines"][-1]
         text = (last_line["text"] or "").strip()
-        transition = (last_scene["transition"] or "").strip().upper()
+        transition = (scenes[-1]["transition"] or "").strip().upper()
         closed_transition = transition in {"FADE OUT", "FADE OUT.", "THE END", "剧终", "淡出", "黑场"}
         if text and not re.search(r"[？?…]|——", text) and (
             text.endswith("。") or text.endswith("！") or closed_transition

@@ -604,3 +604,19 @@ def test_migration_forward_and_rollback(env):
         assert quality.migrate(conn) == 1  # 幂等
     finally:
         conn.close()
+
+
+def test_last_scene_without_lines_does_not_crash(env):
+    """末场无台词（纯动作/空镜）是合法输入：集末钩子检查不得 IndexError→500。"""
+    ids = _setup_project(1)
+    _add_scene(1, 1, "第一场：对质", [("陈守拙", "账呢？", None)], ids["characters"],
+               conflict=json.dumps({"description": "对质"}, ensure_ascii=False))
+    _add_scene(1, 2, "第二场：空镜", [], ids["characters"],
+               action="雨停，巷子空无一人。", transition="FADE OUT",
+               conflict=json.dumps({"description": "余韵"}, ensure_ascii=False))
+    conn = _conn()
+    try:
+        result = quality.assess_episode(conn, 1, episode=1, persist=False)
+    finally:
+        conn.close()
+    assert result["dimensions"]["emotional_payoff"]["score"] is not None

@@ -390,3 +390,19 @@ def test_migration_idempotent(tmp_path, monkeypatch):
         "SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"projects", "characters", "scenes", "lines", "versions"} <= tables
     conn.close()
+
+
+def test_restore_preserves_bound_asset(client):
+    """回滚版本不得丢失资产绑定（快照重放=逐字段一致，含 asset_id/asset_slug）。"""
+    pid = _mk_project(client)["id"]
+    ch = _mk_character(client, pid, "甲", "守")
+    base = f"/api/v1/screenplay/projects/{pid}/characters/{ch['id']}"
+    r = client.post(f"{base}/asset", headers=A, json={"asset_id": "asset-1", "asset_slug": "hero"})
+    assert r.status_code == 200 and r.json()["asset_id"] == "asset-1"
+    v = client.post(f"/api/v1/screenplay/projects/{pid}/versions", headers=A).json()
+    # 改成另一张，再回滚到含 asset-1 的版本
+    client.post(f"{base}/asset", headers=A, json={"asset_id": "asset-2"})
+    r = client.post(f"/api/v1/screenplay/projects/{pid}/restore/{v['id']}", headers=A)
+    assert r.status_code == 200, r.text
+    got = client.get(base, headers=A).json()
+    assert got["asset_id"] == "asset-1"

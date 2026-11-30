@@ -120,6 +120,19 @@ def _call_tool(tool: str, arguments: dict, timeout: float = 300.0,
         "params": {"name": tool, "arguments": arguments},
     }, sid, timeout=timeout, user=user)
 
+    # 协议级错误帧（{"jsonrpc":"2.0","error":{...}}，如未知工具/参数非法）
+    # 无 result、无 content——若不在此拦下，会被当成空成功返回 {}，上层记一笔
+    # 空 asset 并计费。按协议错误如实判为不可用。
+    if isinstance(doc, dict) and doc.get("error"):
+        err = doc.get("error") or {}
+        text = str(err.get("message") if isinstance(err, dict) else err)
+        low = text.lower()
+        if "lane_down" in low:
+            raise Unavailable("lane_down", text)
+        if "unconfigured" in low or "credential_unavailable" in low:
+            raise Unavailable("unconfigured", text)
+        raise Unavailable("rejected", text)
+
     result = (doc or {}).get("result") or {}
     blocks = result.get("content") or []
     text = blocks[0].get("text", "") if blocks else ""

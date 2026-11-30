@@ -83,3 +83,18 @@ def test_both_down_reports_both(monkeypatch):
     caps = vaas_client.capabilities()
     assert caps["generate"]["reason"] == "lane_down"
     assert caps["edit"]["reason"] == "lane_down"
+
+
+def test_jsonrpc_error_frame_is_not_empty_success(monkeypatch):
+    """协议错误帧（无 result 无 content）不得被当成空成功——否则上层记空 asset 并计费。"""
+    monkeypatch.setenv("VAAS_MCP_URL", "http://x/mcp")
+    monkeypatch.setenv("VAAS_SERVICE_TOKEN", "tok")
+    seq = iter([
+        ({"jsonrpc": "2.0", "id": 1, "result": {}}, "sid"),
+        ({"jsonrpc": "2.0", "id": 2,
+          "error": {"code": -32602, "message": "Unknown tool: nope"}}, None),
+    ])
+    monkeypatch.setattr(vaas_client, "_post", lambda *a, **k: next(seq))
+    with pytest.raises(vaas_client.Unavailable) as e:
+        vaas_client._call_tool("nope", {})
+    assert e.value.category == "rejected"

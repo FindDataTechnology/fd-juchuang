@@ -37,7 +37,7 @@ def ready(client, monkeypatch):
 
 
 def _fake_generate(calls):
-    def _g(prompt, slug=None, size=None):
+    def _g(prompt, slug=None, size=None, user=None):
         calls.append(prompt)
         return {"id": f"asset-{len(calls)}", "slug": slug or f"s{len(calls)}",
                 "file_paths": [f"images/x/{len(calls)}.png"]}
@@ -82,7 +82,7 @@ def test_repeat_generate_records_once_per_shot(client, ready, monkeypatch):
 def test_partial_failure_keeps_successes(client, ready, monkeypatch):
     seq = iter(["ok", "boom"])
 
-    def _g(prompt, slug=None, size=None):
+    def _g(prompt, slug=None, size=None, user=None):
         if next(seq) == "boom":
             raise vaas_client.Unavailable("lane_down", "lane is down")
         return {"id": "asset-ok", "slug": slug, "file_paths": ["p.png"]}
@@ -107,7 +107,7 @@ def test_edit_uses_current_shot_image_as_source(client, ready, monkeypatch):
 
     got = {}
 
-    def _e(source, instruction, slug=None, mask=None, references=None, n=1):
+    def _e(source, instruction, slug=None, mask=None, references=None, n=1, user=None):
         got["source"] = source
         got["instruction"] = instruction
         return {"id": "edited-1", "file_paths": ["e.png"], "warnings": []}

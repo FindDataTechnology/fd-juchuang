@@ -53,8 +53,13 @@ def test_asset_fallback_to_service():
     assert calls == ["alice", None]
 
 
+def teardown_module(module=None):
+    os.environ.pop("VAAS_SERVICE_IDENTITY", None)
+
+
 if __name__ == "__main__":
     fns = [x for k, x in sorted(globals().items()) if k.startswith("test_") and callable(x)]
     for fn in fns:
         fn(); print("ok", fn.__name__)
+    teardown_module()
     print(f"PASS {len(fns)} checks")

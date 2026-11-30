@@ -81,9 +81,15 @@ def test_depends_sentinel_coerced():
     assert quota.used(c, "anonymous", "image") == 1
 
 
+def teardown_module(module=None):  # pytest 自动调用；standalone 在 __main__ 调
+    for k in _KEYS:
+        os.environ.pop(k, None)
+
+
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in fns:
         fn()
         print("ok", fn.__name__)
+    teardown_module()
     print(f"PASS {len(fns)} checks")

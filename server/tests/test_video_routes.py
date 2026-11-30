@@ -29,7 +29,7 @@ def scene_with_images(client, monkeypatch):
     图位里存的是**资产 id**；渲染面要**文件路径**，所以这里把解析打桩成
     `path-<id>`——真实解析由 vaas_client.asset_file_path 向 VAAS 查账本。
     """
-    monkeypatch.setattr(vaas_client, "asset_file_path", lambda aid: f"path-{aid}")
+    monkeypatch.setattr(vaas_client, "asset_file_path", lambda aid, user=None: f"path-{aid}")
     pid = client.post("/api/v1/screenplay/projects", json={"title": "P"}).json()["id"]
     c = client.post(f"/api/v1/screenplay/projects/{pid}/characters",
                     json={"name": "阿甲", "appearance": {"年龄感": "青年", "体型": "瘦"}}).json()

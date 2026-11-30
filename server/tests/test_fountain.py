@@ -592,3 +592,21 @@ def test_replace_import_prunes_stale_storyboard_refs(client):
     finally:
         conn.close()
     assert n == 0, "replace 后不得残留指向新场次的旧分镜行"
+
+
+def test_fdx_leading_transition_does_not_corrupt_existing_scenes(client):
+    """开头 FADE IN: 合成的空标题场次不得参与合并匹配、覆盖真实场次。"""
+    ids = _seed(client)
+    fdx = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<FinalDraft DocumentType="Script"><Content>'
+        '<Paragraph Type="Transition"><Text>FADE IN:</Text></Paragraph>'
+        '<Paragraph Type="Scene Heading"><Text>第一场：对峙</Text></Paragraph>'
+        '<Paragraph Type="Action"><Text>新的动作。</Text></Paragraph>'
+        '</Content></FinalDraft>'
+    )
+    r = client.post(f"{BASE}/projects/{ids['pid']}/import/fdx", headers=A,
+                    json={"text": fdx, "mode": "merge"})
+    assert r.status_code == 200, r.text
+    after = _export_tree(client, ids["pid"])
+    assert [s["title"] for s in after["scenes"]] == ["第一场：对峙", "INT. 洞穴 - 夜"]

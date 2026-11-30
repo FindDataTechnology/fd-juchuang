@@ -1055,7 +1055,12 @@ def _merge_parsed_document(conn: sqlite3.Connection, pid: int, parsed: dict,
     scenes_updated: list[dict] = []
     next_idx = max((int(row["idx"]) for row in existing), default=0) + 1
 
-    for position, parsed_scene in enumerate(parsed.get("scenes") or []):
+    # 解析器会在首个场景标题前的内容（如开头的 FADE IN:）合成一个「无名场次」。
+    # 它不是真实场次：若参与匹配会占位 position 并按下标兜底覆盖真实场次
+    # （清空 title/action/transition）。过滤掉，warning 仍由解析器给出。
+    parsed_scenes = [s for s in (parsed.get("scenes") or [])
+                     if (s.get("heading") or "").strip()]
+    for position, parsed_scene in enumerate(parsed_scenes):
         heading = (parsed_scene.get("heading") or "").strip()
         match = None
         for candidate in by_title.get(_normalize_scene_title(heading), []):

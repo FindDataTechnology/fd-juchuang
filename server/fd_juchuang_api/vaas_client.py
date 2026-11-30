@@ -49,15 +49,23 @@ def configured() -> bool:
     return _config() is not None
 
 
+def _forwarded_user(user: str | None) -> str:
+    """VAAS hosted 以 X-Forwarded-User 的 sub 作为 tenant owner（生成/用量/资产按此归属）。
+    有当前用户就用用户 sub（按用户归属）；否则回退固定服务身份（旧资产/无用户上下文）。"""
+    if isinstance(user, str) and user.strip():
+        return user.strip()
+    return os.environ.get("VAAS_SERVICE_IDENTITY", "juchuang-service")
+
+
 def _post(url: str, token: str, payload: dict, session_id: str | None,
-          timeout: float) -> tuple[dict | None, str | None]:
+          timeout: float, user: str | None = None) -> tuple[dict | None, str | None]:
     """One JSON-RPC POST. Returns (parsed_result, session_id). Raises Unavailable."""
     headers = {
         "Content-Type": "application/json",
         "Accept": "application/json, text/event-stream",
         "Authorization": f"Bearer {token}",
-        # 剧创的服务身份：VAAS hosted 只认网关证明过的 sub，且 fail closed。
-        "X-Forwarded-User": os.environ.get("VAAS_SERVICE_IDENTITY", "juchuang-service"),
+        # 每个调用带「是哪个用户」：VAAS 用它的 sub 作为 tenant owner（fail closed）。
+        "X-Forwarded-User": _forwarded_user(user),
     }
     if session_id:
         headers["mcp-session-id"] = session_id
@@ -86,7 +94,8 @@ def _post(url: str, token: str, payload: dict, session_id: str | None,
     return doc, sid
 
 
-def _call_tool(tool: str, arguments: dict, timeout: float = 300.0) -> dict:
+def _call_tool(tool: str, arguments: dict, timeout: float = 300.0,
+               user: str | None = None) -> dict:
     """Invoke one VAAS MCP tool. Returns the tool's own dict payload.
 
     Raises Unavailable on every 'cannot do it' path, carrying the category that
@@ -103,12 +112,12 @@ def _call_tool(tool: str, arguments: dict, timeout: float = 300.0) -> dict:
         "jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {"protocolVersion": "2024-11-05", "capabilities": {},
                    "clientInfo": {"name": "fd-juchuang", "version": "1"}},
-    }, None, timeout=30)
+    }, None, timeout=30, user=user)
 
     doc, _ = _post(url, token, {
         "jsonrpc": "2.0", "id": 2, "method": "tools/call",
         "params": {"name": tool, "arguments": arguments},
-    }, sid, timeout=timeout)
+    }, sid, timeout=timeout, user=user)
 
     result = (doc or {}).get("result") or {}
     blocks = result.get("content") or []
@@ -164,18 +173,18 @@ def capabilities() -> dict:
 
 
 def generate_image(prompt: str, slug: str | None = None,
-                   size: str | None = None) -> dict:
+                   size: str | None = None, user: str | None = None) -> dict:
     args: dict[str, Any] = {"prompt": prompt}
     if slug:
         args["slug"] = slug
     if size:
         args["size"] = size
-    return _call_tool("generate_image", args)
+    return _call_tool("generate_image", args, user=user)
 
 
 def edit_image(source: str, instruction: str, slug: str | None = None,
                mask: str | None = None, references: list | None = None,
-               n: int = 1) -> dict:
+               n: int = 1, user: str | None = None) -> dict:
     args: dict[str, Any] = {"source": source, "instruction": instruction}
     if slug:
         args["slug"] = slug
@@ -185,7 +194,7 @@ def edit_image(source: str, instruction: str, slug: str | None = None,
         args["references"] = references
     if n and n > 1:
         args["n"] = n
-    return _call_tool("edit_image", args)
+    return _call_tool("edit_image", args, user=user)
 
 # ─── 视频（change juchuang-video-generation）─────────────────────────────────
 
@@ -250,7 +259,8 @@ def _render_available() -> bool:
 
 def submit_video(prompt: str, first_frame: str | None = None,
                  duration: int | None = None, ratio: str | None = None,
-                 resolution: str | None = None, slug: str | None = None) -> dict:
+                 resolution: str | None = None, slug: str | None = None,
+                 user: str | None = None) -> dict:
     """提交异步视频任务，秒级返回 job_id（不要在这里等出片）。"""
     args: dict[str, Any] = {"prompt": prompt}
     if first_frame:
@@ -263,29 +273,39 @@ def submit_video(prompt: str, first_frame: str | None = None,
         args["resolution"] = resolution
     if slug:
         args["slug"] = slug
-    return _call_tool("generate_video_submit", args, timeout=180)
+    return _call_tool("generate_video_submit", args, timeout=180, user=user)
 
 
-def video_status(job_id: str) -> dict:
-    return _call_tool("video_job_status", {"job_id": job_id}, timeout=60)
+def video_status(job_id: str, user: str | None = None) -> dict:
+    return _call_tool("video_job_status", {"job_id": job_id}, timeout=60, user=user)
 
 
-def render_carousel(script: str, inputs: dict, slug: str | None = None) -> dict:
+def render_carousel(script: str, inputs: dict, slug: str | None = None,
+                    user: str | None = None) -> dict:
     """成片渲染：把 carousel 的 inputs 交渲染面（零上游成本、确定性）。"""
     args: dict[str, Any] = {"type": "carousel", "script": script, "inputs": inputs}
     if slug:
         args["slug"] = slug
-    return _call_tool("render_video", args, timeout=900)
+    return _call_tool("render_video", args, timeout=900, user=user)
 
 
-def asset_file_path(asset_id: str) -> str | None:
+def asset_file_path(asset_id: str, user: str | None = None) -> str | None:
     """账本 id → 渲染面可用的文件路径（downloads 相对路径）。
 
     VAAS 的 renders/render_video 只认文件路径；账本 id 是给它自己的生成/编辑
     接口用的。两者不能混（2026-11-22 实测：传 id 报 `carousel image not found`）。
+
+    资产按 owner 归属：先用当前用户查；查不到时回退服务身份（兼容改造前归
+    `juchuang-service` 的旧资产），避免老项目 404。
     """
-    try:
-        detail = _call_tool("assets_get", {"id": asset_id}, timeout=30)
-    except Unavailable:
-        return None
-    return detail.get("file_path") or (detail.get("asset") or {}).get("file_path")
+    def _get(u: str | None) -> str | None:
+        try:
+            detail = _call_tool("assets_get", {"id": asset_id}, timeout=30, user=u)
+        except Unavailable:
+            return None
+        return detail.get("file_path") or (detail.get("asset") or {}).get("file_path")
+
+    p = _get(user)
+    if not p and user and _forwarded_user(user) != _forwarded_user(None):
+        p = _get(None)  # 旧资产归 service 身份
+    return p

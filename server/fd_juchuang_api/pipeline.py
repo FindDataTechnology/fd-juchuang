@@ -1185,7 +1185,7 @@ def execute_generation(storyboard_id: int, body: GenerateRequest | None = None,
         for shot in targets:
             try:
                 out = vaas_client.generate_image(
-                    prompt=shot["prompt"], slug=shot.get("slug"),
+                    prompt=shot["prompt"], slug=shot.get("slug"), user=user_id,
                 )
             except vaas_client.Unavailable as e:
                 failures.append({"shot_idx": shot["shot_idx"],
@@ -1240,6 +1240,7 @@ def execute_edit(storyboard_id: int, shot_idx: int,
         try:
             out = vaas_client.edit_image(
                 source=source, instruction=body.instruction, mask=body.mask,
+                user=user_id,
             )
         except vaas_client.Unavailable as e:
             raise HTTPException(status_code=503,
@@ -1332,7 +1333,7 @@ def create_video(storyboard_id: int, body: VideoRequest,
         from . import vaas_client as _vc
         render_paths = {}
         for idx, aid in images.items():
-            p = _vc.asset_file_path(aid)
+            p = _vc.asset_file_path(aid, user=user_id)
             if p:
                 render_paths[idx] = p
         plan = storyboard_render.compile_carousel({"shots": shots}, render_paths)
@@ -1359,7 +1360,7 @@ def _video_render(storyboard_id: int, plan: dict, user_id: str = "anonymous") ->
         out = vaas_client.render_carousel(
             script=plan["script"],
             inputs={"images": plan["images"]},
-            slug=slug,
+            slug=slug, user=user_id,
         )
     except vaas_client.Unavailable as e:
         raise HTTPException(status_code=503, detail=f"{e.category}: {e}") from e
@@ -1443,6 +1444,7 @@ def _video_i2v(storyboard_id: int, plan: dict, shots: list[dict],
                 first_frame=images.get(idx),
                 duration=int(shot.get("duration_sec") or 3),
                 slug=f"jc-i2v-{storyboard_id}-{idx}",
+                user=user_id,
             )
         except vaas_client.Unavailable as e:
             failures.append({"shot_idx": idx, "category": e.category, "message": str(e)})

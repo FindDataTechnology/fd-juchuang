@@ -100,7 +100,10 @@ SHOT_REF_FIELDS = ("model_sheet_refs", "art_bible_refs")
 
 
 def _db_path() -> str:
-    return os.environ.get("FD_JUCHUANG_DB", "juchuang.db")
+    # 与 screenplay/kernel/ledger 同一默认库；空串曾落 sqlite3 临时库（数据随进程消失）。
+    return (os.environ.get("FD_JUCHUANG_DB") or "").strip() or os.path.expanduser(
+        "~/.fd-juchuang/juchuang.db"
+    )
 
 
 def connect() -> sqlite3.Connection:
@@ -973,7 +976,7 @@ def _build_generation_payload(storyboard_id: int, bundle: dict,
     prompts = {p["idx"]: p["prompt"] for p in image_payload["shots"]}
     # 「这一镜当前是哪张图」来自图位记录（镜级产物），不是 shot JSON ——
     # shot 是剧本侧结构，图是生成侧结果，两者归属不同层。
-    current = _current_shot_images(os.environ.get("FD_JUCHUANG_DB", "juchuang.db"),
+    current = _current_shot_images(_db_path(),
                                    storyboard_id)
 
     plan = []

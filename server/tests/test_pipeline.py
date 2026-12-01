@@ -718,3 +718,11 @@ def test_normalize_bundle_preserves_asset_id_for_references() -> None:
     shot = {"idx": 1, "line_speaker": "沈青梧", "visual": "对峙"}
     refs = pipeline._reference_ids(bundle, shot, pipeline._characters_by_id(bundle))
     assert "char-asset-1" in refs and "scene-asset-1" in refs
+
+
+def test_default_db_path_is_shared_with_screenplay(monkeypatch):
+    """默认库必须与 screenplay/kernel/ledger 共库（~/.fd-juchuang/juchuang.db）；空 env 不得落临时库。"""
+    monkeypatch.delenv("FD_JUCHUANG_DB", raising=False)
+    assert pipeline._db_path().endswith("/.fd-juchuang/juchuang.db")
+    monkeypatch.setenv("FD_JUCHUANG_DB", "")
+    assert pipeline._db_path().endswith("/.fd-juchuang/juchuang.db")

@@ -317,6 +317,31 @@ def test_knowledge_isolation_and_violation(env):
                 pass
 
 
+def test_self_subject_future_fact_still_flagged(env):
+    # 自主体只豁免「获知类」检查，不豁免时间线约束：角色提到自己尚未成立的事实
+    # 仍应判 future_fact_mention（此前被整体 continue 跳过）。
+    ids = _setup_project()
+    chen = ids["characters"]["陈守拙"]
+    lin = ids["characters"]["林务实"]
+    conn = _conn()
+    try:
+        ledger.create_fact(conn, 1, "陈守拙", "拥有", "青铜钥匙", 5)
+        v = ledger.detect_knowledge_violations(conn, 1, str(chen), 1, "青铜钥匙在我手里。")
+        assert [x["type"] for x in v] == ["future_fact_mention"]
+        assert v[0]["severity"] == "warn"
+        # 他人说同一事实同样命中，自主体与他人行为一致
+        v2 = ledger.detect_knowledge_violations(conn, 1, str(lin), 1, "青铜钥匙在我手里。")
+        assert [x["type"] for x in v2] == ["future_fact_mention"]
+    finally:
+        conn.close()
+        import os
+        for suffix in ("", "-wal", "-shm"):
+            try:
+                os.remove(os.environ["FD_JUCHUANG_DB"] + suffix)
+            except OSError:
+                pass
+
+
 def test_knowledge_api_state_and_check(client):
     ids = _setup_project()
     r = client.post("/api/v1/ledger/projects/1/facts", headers=A, json={

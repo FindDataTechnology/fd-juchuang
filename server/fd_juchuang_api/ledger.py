@@ -711,8 +711,9 @@ def detect_knowledge_violations(conn: sqlite3.Connection, project_id: int | str,
     ).fetchall()
     for frow in facts:
         fact = _fact_dict(frow)
-        if fact["subject"] in aliases:
-            continue  # 主体是角色本人：不构成「别人秘密被提前知道」
+        # 主体是角色本人：不构成「别人秘密被提前知道」，故跳过获知类检查；
+        # 但时间线约束（future_fact_mention）对自主体同样成立，不能一并跳过。
+        is_self = fact["subject"] in aliases
         object_text = fact["object"].strip()
         if not object_text:
             continue
@@ -721,7 +722,7 @@ def detect_knowledge_violations(conn: sqlite3.Connection, project_id: int | str,
             continue
         entries = knowledge_by_ref.get(str(fact["id"]), [])
         learned = min((int(e["learned_at_episode"]) for e in entries), default=None)
-        if learned is not None and learned > int(episode):
+        if learned is not None and learned > int(episode) and not is_self:
             violations.append({
                 "type": "knowledge_violation",
                 "severity": "block",
@@ -757,7 +758,7 @@ def detect_knowledge_violations(conn: sqlite3.Connection, project_id: int | str,
                 "offset": offset,
                 **_violation_meta(scene_id, line_id, line_idx),
             })
-        elif learned is None and strict and int(fact["valid_from_episode"]) <= int(episode):
+        elif learned is None and strict and int(fact["valid_from_episode"]) <= int(episode) and not is_self:
             violations.append({
                 "type": "knowledge_unrecorded",
                 "severity": "warn",

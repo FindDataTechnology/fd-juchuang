@@ -349,6 +349,19 @@ def test_cjk_external_fountain_character_cues():
         "陈守拙", "林务实"]
 
 
+def test_forced_action_marker_after_action_line_is_stripped():
+    """! 与 .. 是 Fountain 标记，跟在动作段后也不得原样落进动作文本。"""
+    parsed = fountain.parse_from_fountain(
+        "INT. ROOM - DAY\n\nSome action.\n!Forced action.\n"
+    )
+    assert parsed["scenes"][0]["action"] == "Some action.\n\nForced action."
+
+    parsed = fountain.parse_from_fountain(
+        "INT. ROOM - DAY\n\nSome action.\n..Escaped action.\n"
+    )
+    assert parsed["scenes"][0]["action"] == "Some action.\n\n.Escaped action."
+
+
 def test_import_matches_by_position_when_heading_changed(client):
     """外部工具改写场景标题时，按位置兜底保住场次 id、conflict 与分镜引用。"""
     ids = _seed(client)

@@ -107,6 +107,10 @@ def _looks_like_block_starter(text: str) -> bool:
         return True
     if s.startswith("#") or s.startswith("=") or s.startswith("~"):
         return True
+    # 强制动作 / 转义标记：主循环会剥掉标记另行成段，这里不认就会把
+    # 标记原样吞进上一段动作文本（同一行首行时剥、跟在动作后却不剥）。
+    if s.startswith("!") or s.startswith(".."):
+        return True
     if _scene_heading_parts(s) is not None:
         return True
     if re.match(r"^>.*<$", s):

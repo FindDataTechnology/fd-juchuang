@@ -623,3 +623,20 @@ def test_fdx_leading_transition_does_not_corrupt_existing_scenes(client):
     assert r.status_code == 200, r.text
     after = _export_tree(client, ids["pid"])
     assert [s["title"] for s in after["scenes"]] == ["第一场：对峙", "INT. 洞穴 - 夜"]
+
+
+def test_fdx_empty_character_cue_is_reported_not_silently_dropped():
+    """FDX 的角色 cue 后无对白时，必须像 Fountain 分支一样出现在 warnings（docstring：绝不静默丢弃）。"""
+    xml = (
+        '<FinalDraft DocumentType="Script"><Content>'
+        '<Paragraph Type="Scene Heading"><Text>INT. 天台 - 夜</Text></Paragraph>'
+        '<Paragraph Type="Character"><Text>陈守拙</Text></Paragraph>'
+        '<Paragraph Type="Action"><Text>风吹过。</Text></Paragraph>'
+        '</Content></FinalDraft>'
+    )
+    parsed = fountain.parse_from_fdx(xml)
+    assert parsed["scenes"][0]["lines"] == []
+    assert any(
+        w.get("field") == "lines[].text" and w.get("speaker") == "陈守拙"
+        for w in parsed["warnings"]
+    ), parsed["warnings"]

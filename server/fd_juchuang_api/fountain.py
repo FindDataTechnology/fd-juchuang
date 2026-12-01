@@ -1122,9 +1122,18 @@ class _FDXParser:
                                 "FDX 元素不进入结构化模型")
 
         for scene in self.scenes:
-            scene["lines"] = [
-                line for line in scene["lines"] if line["text"].strip()
-            ]
+            kept = []
+            for line in scene["lines"]:
+                if line["text"].strip():
+                    kept.append(line)
+                else:
+                    # 与 Fountain 分支同一契约：角色 cue 无对白必须报告，绝不静默丢弃。
+                    self.warnings.append({
+                        "field": "lines[].text",
+                        "reason": "角色 cue 后没有对白文本，已忽略",
+                        "speaker": line["speaker"],
+                    })
+            scene["lines"] = kept
             if not scene["transitions"]:
                 scene["transition"] = None
         return {

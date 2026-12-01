@@ -655,3 +655,27 @@ def test_emotional_beats_uses_15_percent_for_short_scripts(env):
     finally:
         conn.close()
     assert not any(p["rule_id"] == "payoff.emotional_beats" for p in _problems(a))
+
+
+def test_payoff_timing_flags_peak_in_first_half(env):
+    """rubric 要求情绪峰值落在后半程；峰值出现在前半（含 4/8）应判 payoff_timing。"""
+    pid = 10
+    ids = _setup_project(pid=pid)
+    for i in range(1, 9):
+        if i == 4:
+            _add_scene(pid, i, f"第{i}场", [
+                ("陈守拙", "太好了！", None),
+                ("林务实", "天哪？", None),
+            ], ids["characters"],
+                conflict=json.dumps({"description": "对峙"}, ensure_ascii=False))
+        else:
+            _add_scene(pid, i, f"第{i}场", [
+                ("陈守拙", "好。", None),
+                ("林务实", "嗯。", None),
+            ], ids["characters"])
+    conn = _conn()
+    try:
+        a = quality.assess_episode(conn, pid, episode=1, persist=False)
+    finally:
+        conn.close()
+    assert any(p["rule_id"] == "payoff.payoff_timing" for p in _problems(a, "emotional_payoff"))

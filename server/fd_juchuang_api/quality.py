@@ -1293,10 +1293,10 @@ def _assess_payoff(builder: _DimBuilder, script: dict) -> None:
     if count >= 5:
         intensities = [_scene_intensity(scene) for scene in scenes]
         peak = max(range(count), key=lambda i: intensities[i])
-        if intensities[peak] > 0 and peak <= count // 3:
+        if intensities[peak] > 0 and peak < count // 2:
             anchor = scenes[peak]
             entry.add(
-                f"情绪峰值出现在第 {anchor['idx']}/{count} 场（前三分之一），后程动力不足",
+                f"情绪峰值出现在第 {anchor['idx']}/{count} 场（前半程），后程动力不足",
                 location=_loc(scene_id=anchor["id"], scope="scene"),
                 evidence=f"峰值强度 {intensities[peak]}，位置 {peak + 1}/{count}",
             )

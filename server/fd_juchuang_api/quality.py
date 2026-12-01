@@ -1330,7 +1330,7 @@ def _assess_payoff(builder: _DimBuilder, script: dict) -> None:
     entry = builder.entry("payoff.emotional_beats")
     entry.checked = script["line_count"]
     beats = sum(1 for line in script["lines"] if _EMOTION_RE.search(line["text"] or ""))
-    expected = max(2, math.ceil(script["line_count"] * 0.15))
+    expected = max(1, math.ceil(script["line_count"] * 0.15))
     if script["line_count"] and beats < expected:
         entry.add(
             f"强情绪节拍只有 {beats} 处，低于台词量 15%（期望 ≥{expected}）",

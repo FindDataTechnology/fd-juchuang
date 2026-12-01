@@ -638,3 +638,20 @@ def test_tension_progression_needs_more_than_half_flat(env):
     finally:
         conn.close()
     assert not any(p["rule_id"] == "rhythm.tension_progression" for p in _problems(a, "rhythm"))
+
+
+def test_emotional_beats_uses_15_percent_for_short_scripts(env):
+    """rubric 文案是「低于台词量 15%」判罚；3 行 1 个节拍（33%）不应被 max(2) 误伤。"""
+    pid = 9
+    ids = _setup_project(pid=pid)
+    _add_scene(pid, 1, "第一场 短场", [
+        ("陈守拙", "你好。", None),
+        ("林务实", "走吧。", None),
+        ("陈守拙", "太好了！", None),
+    ], ids["characters"])
+    conn = _conn()
+    try:
+        a = quality.assess_episode(conn, pid, episode=1, persist=False)
+    finally:
+        conn.close()
+    assert not any(p["rule_id"] == "payoff.emotional_beats" for p in _problems(a))

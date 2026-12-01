@@ -1158,7 +1158,7 @@ def _assess_rhythm(builder: _DimBuilder, script: dict) -> None:
     if count >= 3 and lengths:
         median = statistics.median(lengths)
         for scene, length in zip(scenes, lengths):
-            if length > max(median * 2.5, median + 8):
+            if length > median * 2.5:
                 entry.add(
                     f"第 {scene['idx']} 场台词量 {length} 句，显著高于全集中位 {median} 句",
                     location=_loc(scene_id=scene["id"], scope="scene"),

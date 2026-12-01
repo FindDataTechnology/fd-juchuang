@@ -679,3 +679,18 @@ def test_payoff_timing_flags_peak_in_first_half(env):
     finally:
         conn.close()
     assert any(p["rule_id"] == "payoff.payoff_timing" for p in _problems(a, "emotional_payoff"))
+
+
+def test_scene_length_balance_flags_above_2_5x_median(env):
+    """rubric 写明「超过 2.5 倍」判失衡；median+8 的绝对下限不得覆盖该阈值。"""
+    pid = 11
+    ids = _setup_project(pid=pid)
+    for i, n in enumerate([3, 3, 3, 10, 3], start=1):
+        _add_scene(pid, i, f"第{i}场",
+                   [("陈守拙", "台词。", None)] * n, ids["characters"])
+    conn = _conn()
+    try:
+        a = quality.assess_episode(conn, pid, episode=1, persist=False)
+    finally:
+        conn.close()
+    assert any(p["rule_id"] == "rhythm.scene_length_balance" for p in _problems(a, "rhythm"))

@@ -379,3 +379,19 @@ def test_fetch_cards_non_object_payload_degrades(monkeypatch):
         _patch_get(monkeypatch, lambda *a, _b=bad, **k: _Resp(200, _b))
         with pytest.raises(zhesi_client.Unavailable):
             zhesi_client.fetch_cards("tok-a")
+
+
+def test_inject_prefix_refs_both_get_scenes(client, monkeypatch):
+    """张力 id 互为前缀（t10 vs t1）时都须建场次：幂等判定精确比 ref，不得子串误命中。"""
+    pid = _make_project(client)
+    tensions = [
+        {"id": "t10", "card_ids": ["c1", "c2"], "description": "张力十", "source": "s10"},
+        {"id": "t1", "card_ids": ["c1", "c2"], "description": "张力一", "source": "s1"},
+    ]
+    monkeypatch.setattr(kernel.zhesi_client, "fetch_cards",
+                        _fetch_ok(cards=_cards(), tensions=tensions))
+    assert client.post("/api/v1/kernel/link", headers=AUTH).json()["mode"] == "linked"
+    body = client.post(f"/api/v1/kernel/inject/{pid}", headers=AUTH).json()
+    refs = {s["zhesi_tension_ref"] for s in body["injected"]["scenes"]}
+    assert refs == {"zhesi:tension:t10", "zhesi:tension:t1"}
+    assert body["injected"]["counts"]["scenes_created"] == 2

@@ -273,7 +273,9 @@ def _screenplay():
 
 def _scene_has_ref(scene: dict, ref: str) -> bool:
     conflict = scene.get("conflict")
-    return isinstance(conflict, dict) and ref in (conflict.get("source") or "")
+    # 精确比较 ref 分量（source = "<ref> | <背景>"）：子串匹配会让 t1 误命中 t10
+    return isinstance(conflict, dict) and (
+        (conflict.get("source") or "").split(" | ", 1)[0].strip() == ref)
 
 
 def _character_has_ref(character: dict, ref: str) -> bool:

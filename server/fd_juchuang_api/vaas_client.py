@@ -233,9 +233,9 @@ def video_capabilities() -> dict:
     try:
         listing = _call_tool("registry_list_generators", {"type": "video"}, timeout=30)
     except Unavailable as e:
+        # 只降级 i2v；成片渲染是本地算力、须独立探测（两通路互不代表），不连坐也不早退。
         out["i2v"].update(reason=e.category, message=str(e))
-        out["render"].update(reason=e.category, message=str(e))
-        return out
+        listing = {"items": []}
 
     for entry in listing.get("items", []):
         lane = entry.get("lane") or {}

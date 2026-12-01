@@ -98,3 +98,18 @@ def test_jsonrpc_error_frame_is_not_empty_success(monkeypatch):
     with pytest.raises(vaas_client.Unavailable) as e:
         vaas_client._call_tool("nope", {})
     assert e.value.category == "rejected"
+
+
+def test_render_not_coupled_to_video_registry_failure(monkeypatch):
+    """i2v 的 registry 列取失败不应连累本地成片渲染（两通路分别判定）。"""
+    monkeypatch.setenv("VAAS_MCP_URL", "http://x/mcp")
+    monkeypatch.setenv("VAAS_SERVICE_TOKEN", "tok")
+
+    def fake(tool, args, timeout=300.0, user=None):
+        if tool == "registry_list_generators":
+            raise vaas_client.Unavailable("lane_down", "registry down")
+        return {}
+
+    monkeypatch.setattr(vaas_client, "_call_tool", fake)
+    caps = vaas_client.video_capabilities()
+    assert caps["render"]["available"] is True

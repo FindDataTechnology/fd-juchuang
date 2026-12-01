@@ -740,7 +740,7 @@ def detect_knowledge_violations(conn: sqlite3.Connection, project_id: int | str,
                 "offset": offset,
                 **_violation_meta(scene_id, line_id, line_idx),
             })
-        elif learned is None and int(fact["valid_from_episode"]) > int(episode):
+        elif int(fact["valid_from_episode"]) > int(episode):
             violations.append({
                 "type": "future_fact_mention",
                 "severity": "warn",
@@ -752,7 +752,7 @@ def detect_knowledge_violations(conn: sqlite3.Connection, project_id: int | str,
                 "character_name": display,
                 "fact_id": fact["id"],
                 "fact": fact["signature"],
-                "learned_at_episode": None,
+                "learned_at_episode": learned,
                 "episode": int(episode),
                 "matched": object_text,
                 "offset": offset,

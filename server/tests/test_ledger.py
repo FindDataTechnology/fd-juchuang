@@ -653,3 +653,23 @@ def test_api_context_and_validation(client):
     assert client.post("/api/v1/ledger/projects/1/facts", headers=A, json={
         "subject": "甲", "predicate": "在", "object": "乙",
         "valid_from_episode": 3, "extra": 1}).status_code == 422
+
+
+def test_future_fact_flagged_even_when_knowledge_row_exists(env):
+    """future_fact_mention 是无条件的：有 learned_at<=episode 的 knowledge 行也不得压掉它。"""
+    ids = _setup_project()
+    su = ids["characters"]["苏未晚"]
+    conn = _conn()
+    try:
+        fact = ledger.create_fact(conn, 1, "陈守拙", "拥有", "密钥", 7)
+        ledger.add_knowledge(conn, 1, str(su), 1, fact_id=fact["id"])
+        v = ledger.detect_knowledge_violations(conn, 1, str(su), 5, "密钥在我手里。")
+        assert [x["type"] for x in v] == ["future_fact_mention"]
+    finally:
+        conn.close()
+        import os
+        for suffix in ("", "-wal", "-shm"):
+            try:
+                os.remove(os.environ["FD_JUCHUANG_DB"] + suffix)
+            except OSError:
+                pass

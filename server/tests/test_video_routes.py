@@ -177,3 +177,30 @@ def test_video_capabilities_endpoint_splits_routes(client, monkeypatch):
     r = client.get("/api/v1/pipeline/video/capabilities")
     assert r.json()["i2v"]["available"] is True
     assert r.json()["render"]["reason"] == "unreachable"
+
+
+def test_i2v_subset_ignores_other_ungenerated_shots(client, scene_with_images, monkeypatch):
+    """i2v 按 shot_idxs 只取目标镜并用其资产 id 当首帧；其它镜没图不应 409——
+    整场缺图门只属于 render（文件路径面），不是 i2v（资产 id 面）。"""
+    sid, n = scene_with_images
+    assert n >= 2
+    conn = pipeline.connect()
+    try:  # 只生成了第 0 镜的图
+        conn.execute("DELETE FROM shot_image WHERE scene_id=? AND shot_idx<>0", (sid,))
+        conn.commit()
+    finally:
+        conn.close()
+    monkeypatch.setattr(vaas_client, "video_capabilities", lambda: {
+        "i2v": {"available": True, "first_frame_supported": True}})
+    got = []
+
+    def _sub(**k):
+        got.append(k)
+        return {"job_id": "j", "provider_task_id": "t"}
+    monkeypatch.setattr(vaas_client, "submit_video", _sub)
+
+    r = client.post(f"/api/v1/pipeline/video/{sid}",
+                    json={"route": "i2v", "confirm": True, "shot_idxs": [0]})
+    assert r.status_code == 200, r.text
+    assert len(got) == 1
+    assert got[0]["first_frame"] == "img-0"

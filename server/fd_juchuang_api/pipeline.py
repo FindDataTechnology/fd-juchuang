@@ -1383,7 +1383,9 @@ def create_video(storyboard_id: int, body: VideoRequest,
     finally:
         conn.close()
 
-    if plan["missing"]:
+    # 整场缺图门只属于 render（文件路径面）：i2v 按 shot_idxs 取目标镜、用资产 id
+    # 当首帧，不依赖其它镜或文件路径，它自己的缺图门在 _video_i2v 内按目标镜校验。
+    if body.route == "render" and plan["missing"]:
         raise HTTPException(
             status_code=409,
             detail={"message": f"这些镜头还没有图：{plan['missing']}",
@@ -1463,6 +1465,13 @@ def _video_i2v(storyboard_id: int, plan: dict, shots: list[dict],
             status_code=400,
             detail=f"本次要生成 {len(targets)} 镜，超过上限 {body.max_calls}"
                    f"（每镜一次付费调用）",
+        )
+    # i2v 的缺图门按**目标镜**判（用资产 id）；其它镜没图与本次 i2v 无关。
+    missing = sorted(s["idx"] for s in targets if not images.get(s["idx"]))
+    if missing:
+        raise HTTPException(
+            status_code=409,
+            detail={"message": f"这些镜头还没有图：{missing}", "missing": missing},
         )
     if not body.confirm:
         # 发起前必须让人看到次数与时长（spec「逐镜调用需先确认额度」）

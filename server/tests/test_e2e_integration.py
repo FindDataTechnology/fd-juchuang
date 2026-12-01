@@ -292,5 +292,11 @@ def test_large_script_performance_bounds(env, scene_count, lines_per_scene):
     assert assessment["dimensions"]["continuity"]["available"] is False
     assert assessment["dimensions"]["format"]["score"] is not None
 
+    # 结构化冲突 {positions, source} 必须被识别为「有冲突」；否则质量门误报「全剧无核心冲突」。
+    payoff_problems = assessment["dimensions"]["emotional_payoff"].get("problems") or []
+    assert not any(p.get("rule_id") == "payoff.core_conflict" for p in payoff_problems), (
+        "结构化 conflict={positions,source} 被 _conflict_text 读成空 → 误报全剧无核心冲突"
+    )
+
     assert board_seconds < 10.0, f"分镜过慢：{board_seconds:.2f}s"
     assert assess_seconds < 10.0, f"质量评估过慢：{assess_seconds:.2f}s"

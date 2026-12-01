@@ -852,6 +852,11 @@ def _conflict_text(value: Any) -> str:
         for key in ("description", "text", "position"):
             if isinstance(value.get(key), str) and value[key].strip():
                 return value[key].strip()
+        # 结构化冲突的真身是 {positions:[a,b], source}（ConflictModel / 哲思注入）；
+        # 不读 positions 会让每场冲突被判成空 → 质量门误报「全剧无核心冲突」。
+        positions = value.get("positions")
+        if isinstance(positions, (list, tuple)) and positions:
+            return " / ".join(str(p) for p in positions if str(p).strip())
         a = value.get("a")
         b = value.get("b")
         if isinstance(a, str) or isinstance(b, str):

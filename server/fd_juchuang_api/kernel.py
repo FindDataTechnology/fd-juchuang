@@ -182,7 +182,7 @@ def build_mapped_products(cards: list[dict], tensions: list[dict]) -> dict:
 # 存储：kernel_state（与 screenplay 共库 env FD_JUCHUANG_DB）
 # ---------------------------------------------------------------------------
 
-DEFAULT_DB_PATH = str(Path.home() / "fd-juchuang" / "juchuang.db")
+DEFAULT_DB_PATH = str(Path.home() / ".fd-juchuang" / "juchuang.db")
 
 _STATE_DDL = """
 CREATE TABLE IF NOT EXISTS kernel_state (

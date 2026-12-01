@@ -371,6 +371,9 @@ def test_kernel_state_table_shape(tmp_path, monkeypatch):
         )}
     conn.close()
     assert "kernel_state" in screenplay_tables
+    # 共库默认路径必须与 screenplay/ledger/quality 一致（带点 ~/.fd-juchuang），
+    # 否则 FD_JUCHUANG_DB 未设时 kernel_state 会落到另一个库，与模块「共库」docstring 相悖。
+    assert kernel.DEFAULT_DB_PATH.endswith("/.fd-juchuang/juchuang.db")
 
 
 def test_fetch_cards_non_object_payload_degrades(monkeypatch):

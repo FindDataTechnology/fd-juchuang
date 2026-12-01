@@ -38,6 +38,18 @@ def test_unlimited_when_unset():
     quota.check(_conn(), "u", "image", 10_000)  # 不抛
 
 
+def test_invalid_cap_env_fails_loud_not_unlimited():
+    # 坏值（非整数 / 负数）不得静默变成「不限」，否则额度闸被整体绕过。
+    for bad in ("5x", "-3"):
+        _set(FD_JUCHUANG_QUOTA_IMAGE_CALLS=bad)
+        try:
+            quota.cap("image")
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError(f"malformed quota env {bad!r} became unlimited")
+
+
 def test_over_cap_raises_402():
     _set(FD_JUCHUANG_QUOTA_IMAGE_CALLS=5)
     c = _conn()

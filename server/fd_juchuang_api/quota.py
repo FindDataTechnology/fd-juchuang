@@ -43,10 +43,16 @@ def cap(kind: str) -> int:
 
 def _env_int(name: str) -> int:
     raw = os.environ.get(name, "").strip()
-    try:
-        return max(0, int(raw)) if raw else 0
-    except ValueError:
+    if not raw:
         return 0
+    try:
+        value = int(raw)
+    except ValueError:
+        # 配置错误不得静默变成「不限」——额度闸承诺按人头强制，坏值必须响亮失败。
+        raise RuntimeError(f"{name} 不是整数：{raw!r}（只有 0/未设 才表示不限）")
+    if value < 0:
+        raise RuntimeError(f"{name} 不得为负：{value}")
+    return value
 
 
 def ensure(conn: sqlite3.Connection) -> None:

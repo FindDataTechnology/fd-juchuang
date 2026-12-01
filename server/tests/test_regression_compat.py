@@ -117,6 +117,13 @@ def test_legacy_quality_gate_degrades_continuity_only(client):
     assert response.status_code == 200, response.text
     body = response.json()
 
+    # payoff.cliffhanger 规格是「闭合陈述 **且** 转场为淡出/剧终」；末场无淡出/剧终转场时
+    # 仅有闭合句不应误报「集末无悬念」。
+    assert not any(
+        p["rule_id"] == "payoff.cliffhanger"
+        for p in body["dimensions"]["emotional_payoff"]["problems"]
+    )
+
     continuity = body["dimensions"]["continuity"]
     assert continuity["available"] is False
     assert continuity["score"] is None

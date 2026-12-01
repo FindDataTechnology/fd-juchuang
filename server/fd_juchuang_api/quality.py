@@ -1307,8 +1307,8 @@ def _assess_payoff(builder: _DimBuilder, script: dict) -> None:
         text = (last_line["text"] or "").strip()
         transition = (scenes[-1]["transition"] or "").strip().upper()
         closed_transition = transition in {"FADE OUT", "FADE OUT.", "THE END", "剧终", "淡出", "黑场"}
-        if text and not re.search(r"[？?…]|——", text) and (
-            text.endswith("。") or text.endswith("！") or closed_transition
+        if text and not re.search(r"[？?…]|——", text) and closed_transition and (
+            text.endswith("。") or text.endswith("！")
         ):
             entry.add(
                 "集末最后一句为闭合陈述且没有悬念，缺少续看钩子",

@@ -1193,11 +1193,15 @@ def _assess_rhythm(builder: _DimBuilder, script: dict) -> None:
 
     entry = builder.entry("rhythm.tension_progression")
     entry.checked = count
+    # 规格是「连续≥3 场无冲突 **且** 缺失过半」——两条件同时成立才报；
+    # 仅有一段无冲突连场但缺失未过半，张力曲线不算趋平（否则误报）。
+    missing = sum(1 for s in scenes if not s["conflict"])
+    over_half = count > 0 and missing / count > 0.5
     run_start: int | None = None
     flat_count = 0
     for index, scene in enumerate(scenes):
         if scene["conflict"]:
-            if run_start is not None and index - run_start >= 3:
+            if over_half and run_start is not None and index - run_start >= 3:
                 anchor = scenes[run_start]
                 entry.add(
                     f"第 {anchor['idx']}–{scene['idx'] - 1} 场连续 "
@@ -1210,7 +1214,7 @@ def _assess_rhythm(builder: _DimBuilder, script: dict) -> None:
             flat_count += 1
             if run_start is None:
                 run_start = index
-    if run_start is not None and count - run_start >= 3:
+    if over_half and run_start is not None and count - run_start >= 3:
         anchor = scenes[run_start]
         entry.add(
             f"结尾连续 {count - run_start} 场没有冲突标注",

@@ -620,3 +620,21 @@ def test_last_scene_without_lines_does_not_crash(env):
     finally:
         conn.close()
     assert result["dimensions"]["emotional_payoff"]["score"] is not None
+
+
+def test_tension_progression_needs_more_than_half_flat(env):
+    """规格：连续≥3 场无冲突 **且** 缺失过半才报；3/6=恰好一半不应触发。"""
+    pid = 7
+    ids = _setup_project(pid=pid)
+    ch = ids["characters"]
+    for idx in range(1, 4):  # 无冲突
+        _add_scene(pid, idx, f"静{idx}", [("陈守拙", "台词。", None)], ch)
+    for idx in range(4, 7):  # 有冲突
+        _add_scene(pid, idx, f"冲{idx}", [("陈守拙", "台词。", None)], ch,
+                   conflict=json.dumps({"description": "冲突"}, ensure_ascii=False))
+    conn = _conn()
+    try:
+        a = quality.assess_episode(conn, pid, episode=1, persist=False)
+    finally:
+        conn.close()
+    assert not any(p["rule_id"] == "rhythm.tension_progression" for p in _problems(a, "rhythm"))

@@ -19,6 +19,7 @@ import {
   type VideoEstimate,
   type VideoSubmitResult,
   type VideoRenderResult,
+  type VideoJobStatus,
 } from "../../api/client";
 import { Loadable, mapApiError, noteFromError, type Note } from "../../api/state";
 import {
@@ -370,6 +371,13 @@ export function PipelineView({
                 total: genResult.requested,
               })}
             </div>
+            {genResult.generated.length > 0 ? (
+              <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+                {genResult.generated.map((g) => (
+                  <AssetThumb key={`${g.shot_idx}-${g.asset_id}`} shotIdx={g.shot_idx} assetId={g.asset_id} />
+                ))}
+              </div>
+            ) : null}
             {genResult.failures.map((f) => (
               <div key={f.shot_idx} className="mt-1 text-red-600">
                 {t("workbench.pipeline.shotFailed", { idx: f.shot_idx })} — {f.category}
@@ -479,15 +487,22 @@ export function PipelineView({
                 {t("workbench.pipeline.shotFailed", { idx: f.shot_idx })} — {f.category}
               </div>
             ))}
+            {videoSubmit.submitted && videoSubmit.submitted.length > 0 ? (
+              <I2vResults submitted={videoSubmit.submitted} />
+            ) : null}
           </div>
         ) : null}
 
         {videoRender ? (
           <div className="mt-3 text-sm text-neutral-600">
             <div>{t("workbench.pipeline.videoRendered")}</div>
-            <div className="mt-1 text-xs text-neutral-500">
-              {(videoRender.file_paths ?? []).join(", ")}
-            </div>
+            {videoRender.asset_id ? (
+              <AssetVideo assetId={videoRender.asset_id} />
+            ) : (
+              <div className="mt-1 text-xs text-neutral-500">
+                {(videoRender.file_paths ?? []).join(", ")}
+              </div>
+            )}
             <div className="mt-1 text-xs text-neutral-400">
               {t("workbench.pipeline.durationByAudio")}
             </div>
@@ -508,6 +523,120 @@ function CapLine({ label, state }: { label: string; state: { available: boolean;
       <span className="text-neutral-500">
         {state.available ? "" : (state.message ?? state.reason ?? "")}
       </span>
+    </div>
+  );
+}
+
+/** 资产取字节转 object URL：取流路由需 Bearer 头，不能直接 <img>/<video src>。 */
+function useAssetUrl(assetId: string | null | undefined) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setUrl(null);
+    setFailed(false);
+    if (!assetId) return;
+    let alive = true;
+    api
+      .assetObjectUrl(assetId)
+      .then((u) => {
+        if (alive) setUrl(u);
+        else URL.revokeObjectURL(u);
+      })
+      .catch(() => alive && setFailed(true));
+    return () => {
+      alive = false;
+    };
+  }, [assetId]);
+  useEffect(() => () => {
+    if (url) URL.revokeObjectURL(url);
+  }, [url]);
+  return { url, failed };
+}
+
+function AssetThumb({ shotIdx, assetId }: { shotIdx: number; assetId: string }) {
+  const { t } = useTranslation();
+  const { url, failed } = useAssetUrl(assetId);
+  return (
+    <figure className="overflow-hidden rounded-md border border-neutral-200">
+      {url ? (
+        <img
+          src={url}
+          alt={t("workbench.pipeline.shotImageAlt", { idx: shotIdx })}
+          className="aspect-video w-full object-cover"
+        />
+      ) : (
+        <div className="flex aspect-video w-full items-center justify-center bg-neutral-100 text-xs text-neutral-400">
+          {failed ? t("workbench.pipeline.assetUnavailable") : t("workbench.pipeline.assetLoading")}
+        </div>
+      )}
+      <figcaption className="truncate px-2 py-1 text-[11px] text-neutral-400">
+        #{shotIdx} · {assetId.slice(0, 8)}
+      </figcaption>
+    </figure>
+  );
+}
+
+function AssetVideo({ assetId }: { assetId: string }) {
+  const { t } = useTranslation();
+  const { url, failed } = useAssetUrl(assetId);
+  if (failed) {
+    return <div className="mt-2 text-xs text-neutral-500">{t("workbench.pipeline.assetUnavailable")}</div>;
+  }
+  if (!url) {
+    return <div className="mt-2 text-xs text-neutral-400">{t("workbench.pipeline.assetLoading")}</div>;
+  }
+  return <video controls src={url} className="mt-2 w-full rounded-md border border-neutral-200" />;
+}
+
+/** i2v 异步成片：按 job_id 轮询只读状态，就绪则内联播放；失败/超时如实显示。 */
+function I2vResults({ submitted }: { submitted: NonNullable<VideoSubmitResult["submitted"]> }) {
+  const { t } = useTranslation();
+  const [statuses, setStatuses] = useState<Record<string, VideoJobStatus>>({});
+  const jobIds = submitted.map((s) => s.job_id).filter((x): x is string => !!x);
+  const jobKey = jobIds.join(",");
+  useEffect(() => {
+    if (jobIds.length === 0) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const pending = new Set(jobIds);
+    const poll = async () => {
+      let again = false;
+      for (const jid of Array.from(pending)) {
+        try {
+          const s = await api.getVideoStatus(jid);
+          if (!alive) return;
+          setStatuses((prev) => ({ ...prev, [jid]: s }));
+          if (s.status === "succeeded" || s.status === "failed") pending.delete(jid);
+          else again = true;
+        } catch {
+          again = true;
+        }
+      }
+      if (alive && again) timer = setTimeout(poll, 6000);
+    };
+    void poll();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobKey]);
+  return (
+    <div className="mt-3 space-y-3">
+      {submitted.map((s) => {
+        const st = s.job_id ? statuses[s.job_id] : undefined;
+        return (
+          <div key={`${s.shot_idx}-${s.job_id ?? "x"}`}>
+            <div className="text-xs text-neutral-500">
+              #{s.shot_idx} · {st ? st.status : t("workbench.pipeline.i2vQueued")}
+              {st?.error ? ` — ${st.error}` : ""}
+            </div>
+            {st?.status === "succeeded" && st.asset_id ? (
+              <AssetVideo assetId={st.asset_id} />
+            ) : null}
+          </div>
+        );
+      })}
     </div>
   );
 }

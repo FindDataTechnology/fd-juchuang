@@ -325,6 +325,25 @@ def asset_file_path(asset_id: str, user: str | None = None) -> str | None:
     return p
 
 
+def asset_download_url(asset_id: str, user: str | None = None) -> str | None:
+    """账本 id → 可下载/可取流的签名 URL（内部地址，浏览器不可直接嵌入，须服务端代理）。
+
+    与 asset_file_path 同口径按 owner 取，查不到回退服务身份读旧资产。
+    """
+    def _get(u: str | None) -> str | None:
+        try:
+            detail = _call_tool("assets_get", {"id": asset_id}, timeout=30, user=u)
+        except Unavailable:
+            return None
+        asset = detail.get("asset") or {}
+        return detail.get("download_url") or asset.get("download_url")
+
+    u = _get(user)
+    if not u and user and _forwarded_user(user) != _forwarded_user(None):
+        u = _get(None)
+    return u
+
+
 def usage_summary(owner: str | None = None, since: str | None = None,
                   until: str | None = None) -> dict:
     """VAAS 上游按用户用量（GET /usage/summary，含计价）。只读、失败不抛。

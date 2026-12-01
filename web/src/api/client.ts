@@ -129,6 +129,26 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
 
 const enc = encodeURIComponent;
 
+/** 取资产字节并生成本地 object URL。
+
+ * 资产取流路由需 Bearer 头，`<img>/<video src>` 无法携带，故用 fetch 取 blob 再转 URL。
+ * 调用方负责在不再需要时 revoke（前端用小工具统一回收）。
+ */
+export async function fetchAssetObjectUrl(assetId: string): Promise<string> {
+  const url = toUrl(`/api/v1/pipeline/asset/${encodeURIComponent(assetId)}/stream`);
+  const token = getToken();
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let resp: Response;
+  try {
+    resp = await fetch(url, { headers });
+  } catch {
+    throw new ApiUnavailableError();
+  }
+  if (!resp.ok) throw new ApiError(resp.status, `HTTP ${resp.status}`);
+  return URL.createObjectURL(await resp.blob());
+}
+
 // ---- 契约类型（后端并行开发，字段防御式可选） ----
 
 export interface Project {
@@ -343,6 +363,16 @@ export interface EditResult {
   file_paths?: string[];
   download_url?: string | null;
   warnings?: string[];
+}
+
+/** i2v 异步任务只读状态（GET /video/status/{job_id}）。 */
+export interface VideoJobStatus {
+  job_id: string;
+  status: string; // queued | running | succeeded | failed | unknown
+  download_url?: string | null;
+  file_paths?: string[];
+  asset_id?: string | null;
+  error?: string | null;
 }
 
 export interface KernelCard {
@@ -669,4 +699,9 @@ export const api = {
       `/api/v1/pipeline/shots/${enc(storyboardId)}/${enc(String(shotIdx))}/edit`,
       { method: "POST", body: b },
     ),
+  /** 资产字节 → object URL（走带鉴权的同源取流路由）。 */
+  assetObjectUrl: (assetId: string) => fetchAssetObjectUrl(assetId),
+  /** i2v 异步任务只读状态。 */
+  getVideoStatus: (jobId: string) =>
+    request<VideoJobStatus>(`/api/v1/pipeline/video/status/${enc(jobId)}`),
 };

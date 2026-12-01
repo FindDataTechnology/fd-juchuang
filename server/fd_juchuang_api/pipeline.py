@@ -1522,3 +1522,66 @@ def _video_i2v(storyboard_id: int, plan: dict, shots: list[dict],
         "requested": len(targets),
         "note": "视频是异步的：用 job_id 查 video_job_status",
     }
+
+
+@router.get("/asset/{asset_id}/stream")
+def stream_asset(asset_id: str, user_id: str = Depends(require_user)):
+    """资产取流。
+
+    VAAS 的 download_url 是内部签名地址（`http://100.64.x/download/...?exp=...`），
+    浏览器既不可直接嵌入也会过期；这里服务端取流、同源转发。只读、不计费。
+    """
+    import httpx
+    from fastapi.responses import StreamingResponse
+
+    from . import vaas_client
+
+    url = vaas_client.asset_download_url(asset_id, user=user_id)
+    if not url:
+        raise HTTPException(status_code=404, detail="资产不存在或不可读")
+    client = httpx.Client(timeout=60)
+    try:
+        upstream = client.send(client.build_request("GET", url), stream=True)
+    except httpx.HTTPError as e:
+        client.close()
+        raise HTTPException(status_code=502, detail=f"取流失败: {e}") from e
+    if upstream.status_code >= 400:
+        upstream.close()
+        client.close()
+        raise HTTPException(status_code=502,
+                            detail=f"上游取流 HTTP {upstream.status_code}")
+
+    def _iter():
+        try:
+            for chunk in upstream.iter_bytes():
+                yield chunk
+        finally:
+            upstream.close()
+            client.close()
+
+    return StreamingResponse(
+        _iter(),
+        media_type=upstream.headers.get("content-type") or "application/octet-stream",
+    )
+
+
+@router.get("/video/status/{job_id}")
+def video_job_status(job_id: str, user_id: str = Depends(require_user)) -> dict:
+    """i2v 异步任务的只读状态（按 owner 归属由 VAAS 侧 fail-closed 保证）。只读、不计费。"""
+    from . import vaas_client
+
+    try:
+        raw = vaas_client.video_status(job_id, user=user_id)
+    except vaas_client.Unavailable as e:
+        raise HTTPException(status_code=503, detail=f"{e.category}: {e}") from e
+    status = raw.get("status") or raw.get("state") or "unknown"
+    file_paths = raw.get("file_paths") or (
+        [raw["file_path"]] if raw.get("file_path") else [])
+    return {
+        "job_id": job_id,
+        "status": status,
+        "download_url": raw.get("download_url"),
+        "file_paths": file_paths,
+        "asset_id": raw.get("asset_id") or raw.get("id"),
+        "error": raw.get("error") or raw.get("message"),
+    }

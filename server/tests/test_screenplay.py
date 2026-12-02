@@ -418,3 +418,49 @@ def test_whitespace_only_required_text_rejected(client):
                              "appearance": {"年龄感": "x", "体型": "y"}}).status_code == 422
     assert client.post(f"/api/v1/screenplay/projects/{pid}/scenes", headers=A,
                        json={"title": " "}).status_code == 422
+
+
+def test_deleted_scene_clears_stale_storyboard_for_reused_rowid(client):
+    """删场次必须清掉 pipeline 侧悬挂行，否则重建拿到同一 rowid 会继承旧分镜/旧图。
+
+    回归：storyboard/shot_image/promptset 无外键级联，scenes.id 是复用 rowid；
+    旧 delete_scene 只删 scenes，残留行静默挂到新场次上。
+    """
+    from fd_juchuang_api import pipeline
+
+    proj = _mk_project(client)
+    pid = proj["id"]
+    scene = _mk_scene(client, pid)
+    sid = scene["id"]
+
+    conn = pipeline.connect()
+    try:
+        pipeline.migrate(conn)
+        conn.execute("INSERT INTO storyboard (scene_id, idx, shot) VALUES (?, 1, '{}')", (sid,))
+        conn.execute(
+            "INSERT INTO shot_image (scene_id, shot_idx, asset_id, idempotency_key)"
+            " VALUES (?, 1, 'old-asset', 'k1')", (sid,))
+        conn.execute(
+            "INSERT INTO promptset (storyboard_id, form, payload, schema_version)"
+            " VALUES (?, 'image', '{}', 'v1')", (sid,))
+        conn.commit()
+    finally:
+        conn.close()
+
+    r = client.delete(f"/api/v1/screenplay/projects/{pid}/scenes/{sid}", headers=A)
+    assert r.status_code == 204, r.text
+
+    scene2 = _mk_scene(client, pid, conflict=None)
+    new_sid = scene2["id"]
+    conn = pipeline.connect()
+    try:
+        for table, col, sid_ in (("storyboard", "scene_id", sid),
+                                 ("shot_image", "scene_id", sid),
+                                 ("promptset", "storyboard_id", sid),
+                                 ("storyboard", "scene_id", new_sid),
+                                 ("shot_image", "scene_id", new_sid),
+                                 ("promptset", "storyboard_id", new_sid)):
+            n = conn.execute(f"SELECT COUNT(*) AS n FROM {table} WHERE {col}=?", (sid_,)).fetchone()["n"]
+            assert n == 0, f"{table}.{col}={sid_} 残留 {n} 行（会挂到新场次）"
+    finally:
+        conn.close()

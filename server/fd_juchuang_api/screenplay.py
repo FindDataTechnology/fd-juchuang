@@ -498,11 +498,30 @@ def patch_project(pid: int, body: ProjectPatch,
         conn.close()
 
 
+def _clear_pipeline_refs(conn: sqlite3.Connection, scene_ids: list[int]) -> None:
+    """删场次/项目前清掉 pipeline 侧按 scene_id 悬挂的行。
+
+    scenes.id 是复用 rowid，而 storyboard/shot_image/promptset 无外键级联：
+    残留行会「再挂」到重建后拿到同一 id 的新场次上（静默显示旧分镜/旧图）。
+    表可能尚未由 pipeline 模块创建，故按 sqlite_master 存在性守卫。
+    """
+    ids = [int(i) for i in scene_ids]
+    if not ids:
+        return
+    for table, col in (("storyboard", "scene_id"), ("shot_image", "scene_id"),
+                       ("promptset", "storyboard_id")):
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                        (table,)).fetchone():
+            conn.executemany(f"DELETE FROM {table} WHERE {col}=?", [(i,) for i in ids])
+
+
 @router.delete("/projects/{pid}", status_code=204)
 def delete_project(pid: int, user_id: str = Depends(require_user)) -> None:
     conn = _db()
     try:
         _need_project(conn, user_id, pid)
+        _clear_pipeline_refs(conn, [r["id"] for r in conn.execute(
+            "SELECT id FROM scenes WHERE project_id=?", (pid,))])
         conn.execute("DELETE FROM projects WHERE id=?", (pid,))
         conn.commit()
     finally:
@@ -706,6 +725,9 @@ def delete_scene(pid: int, sid: int, user_id: str = Depends(require_user)) -> No
     conn = _db()
     try:
         _need_scene_in_project(conn, user_id, pid, sid)
+        # rowid 会复用：先清掉这一场在 pipeline 侧的悬挂行（分镜/图/提示集），
+        # 否则重建场次拿到同一 id 时会静默继承旧数据。
+        _clear_pipeline_refs(conn, [sid])
         conn.execute("DELETE FROM scenes WHERE id=?", (sid,))  # lines 级联删除
         _renumber_scenes(conn, pid)
         conn.commit()

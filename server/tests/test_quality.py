@@ -694,3 +694,18 @@ def test_scene_length_balance_flags_above_2_5x_median(env):
     finally:
         conn.close()
     assert any(p["rule_id"] == "rhythm.scene_length_balance" for p in _problems(a, "rhythm"))
+
+
+def test_scene_length_balance_flags_below_0_4x_median_for_small_median(env):
+    """rubric 写明「低于 0.4 倍」失衡；median>=3 的额外下限不得吞掉小中位剧本的过短场。"""
+    pid = 12
+    ids = _setup_project(pid=pid)
+    for i, n in enumerate([2, 2, 2, 2, 0], start=1):
+        _add_scene(pid, i, f"第{i}场",
+                   [("陈守拙", "台词。", None)] * n, ids["characters"])
+    conn = _conn()
+    try:
+        a = quality.assess_episode(conn, pid, episode=1, persist=False)
+    finally:
+        conn.close()
+    assert any(p["rule_id"] == "rhythm.scene_length_balance" for p in _problems(a, "rhythm"))

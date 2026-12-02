@@ -1164,7 +1164,7 @@ def _assess_rhythm(builder: _DimBuilder, script: dict) -> None:
                     location=_loc(scene_id=scene["id"], scope="scene"),
                     evidence=f"本场 {length} 句 / 全集中位 {median} 句",
                 )
-            elif median >= 3 and length < median * 0.4:
+            elif length < median * 0.4:
                 entry.add(
                     f"第 {scene['idx']} 场仅 {length} 句，篇幅过短可能沦为过场",
                     location=_loc(scene_id=scene["id"], scope="scene"),

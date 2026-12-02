@@ -952,11 +952,22 @@ def _reference_ids(bundle: dict, shot: dict, chars_by_id: dict) -> list[str]:
     """这一镜要引用的**已绑定**资产 id（model sheet + 场景 art bible）。
 
     只收已绑定的：没绑定就不给假 id，让下游按纯文本生成。
+    model sheet 按 shot 自己的 model_sheet_refs 解析（与 _resolve_model_sheets
+    同口径）；旧行没有引用时沿用说话人角色卡。
     """
+    refs = _norm_refs(shot.get("model_sheet_refs"))
+    if not refs:
+        char = _shot_character(shot, _characters_by_name(bundle))
+        if char is not None:
+            refs = [str(char["id"])]
     ids: list[str] = []
-    char = _shot_character(shot, _characters_by_name(bundle))
-    if char and char.get("asset_id"):
-        ids.append(str(char["asset_id"]))
+    for ref in refs:
+        target = chars_by_id.get(ref)
+        if target is None or not target.get("asset_id"):
+            continue
+        aid = str(target["asset_id"])
+        if aid not in ids:
+            ids.append(aid)
     scene = bundle.get("scene") or {}
     if scene.get("asset_id"):
         ids.append(str(scene["asset_id"]))

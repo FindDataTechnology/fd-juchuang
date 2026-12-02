@@ -726,3 +726,26 @@ def test_default_db_path_is_shared_with_screenplay(monkeypatch):
     assert pipeline._db_path().endswith("/.fd-juchuang/juchuang.db")
     monkeypatch.setenv("FD_JUCHUANG_DB", "")
     assert pipeline._db_path().endswith("/.fd-juchuang/juchuang.db")
+
+
+def test_reference_ids_include_every_bound_model_sheet() -> None:
+    """生成计划的引用资产必须覆盖该镜 model_sheet_refs 的全部已绑定资产。
+
+    回归：_reference_ids 旧实现只取说话人，忽略 shot 自己的 model_sheet_refs，
+    同一镜的图提示词列了 [101,102] 两张 model sheet，生成计划却只带说话人那张。
+    """
+    bundle = pipeline._normalize_bundle({
+        "scene": {"id": SCENE_ID, "heading": "内景", "asset_id": "scene-asset-1"},
+        "lines": [],
+        "characters": [
+            {"id": 101, "name": "沈青梧",
+             "appearance": {"年龄感": "中年"}, "asset_id": "char-asset-1"},
+            {"id": 102, "name": "顾行舟",
+             "appearance": {"年龄感": "青年"}, "asset_id": "char-asset-2"},
+        ],
+        "props": [],
+    }, SCENE_ID)
+    shot = {"idx": 1, "line_speaker": "沈青梧", "visual": "两人对峙",
+            "model_sheet_refs": ["101", "102"]}
+    refs = pipeline._reference_ids(bundle, shot, pipeline._characters_by_id(bundle))
+    assert refs == ["char-asset-1", "char-asset-2", "scene-asset-1"]

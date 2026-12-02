@@ -22,7 +22,7 @@ def test_three_shots_map_in_order():
         {0: "a.png", 1: "b.png", 2: "c.png"},
     )
     assert out["images"] == ["a.png", "b.png", "c.png"]
-    assert out["script"] == "风停了。\n你听见了吗？\n没有。"
+    assert out["script"] == "## 镜0\n风停了。\n## 镜1\n你听见了吗？\n## 镜2\n没有。"
     assert [s["shot_idx"] for s in out["segments"]] == [0, 1, 2]
     assert out["missing"] == []
     assert out["duration_source"] == "audio"
@@ -34,7 +34,7 @@ def test_shot_order_is_normalised():
         {0: "a", 1: "b", 2: "c"},
     )
     assert out["images"] == ["a", "b", "c"]
-    assert out["script"] == "一\n二\n三"
+    assert out["script"] == "## 镜0\n一\n## 镜1\n二\n## 镜2\n三"
 
 
 def test_missing_image_is_reported_not_skipped():
@@ -59,7 +59,7 @@ def test_no_line_falls_back_to_visual_and_says_so():
     seg = out["segments"][0]
     assert seg["text"] == "雨后空荡的天台"
     assert seg["text_source"] == "visual"
-    assert out["script"] == "雨后空荡的天台"
+    assert out["script"] == "## 镜0\n雨后空荡的天台"
 
 
 def test_both_empty_uses_placeholder_with_source():
@@ -79,3 +79,16 @@ def test_compile_is_deterministic():
 def test_empty_storyboard_is_not_an_error_but_is_empty():
     out = compile_carousel({"shots": []}, {})
     assert out["images"] == [] and out["script"] == "" and out["missing"] == []
+
+
+def test_script_encodes_one_carousel_section_per_shot():
+    """每镜必须写成 `## 镜N` 段头：VAAS split_script 只按 ^## 切段。
+
+    回归：旧脚本是不带段头的纯文本，整场塌成单段 main，CarouselBuilder 只
+    用 images[0]，「一镜一图」静默失效（成片全程第一张图）。
+    """
+    out = compile_carousel(_sb({"idx": 0, "line": "一"}, {"idx": 1, "line": "二"}),
+                           {0: "a", 1: "b"})
+    sections = [ln for ln in out["script"].splitlines() if ln.startswith("## ")]
+    assert sections == ["## 镜0", "## 镜1"]
+    assert len(sections) == len(out["segments"])

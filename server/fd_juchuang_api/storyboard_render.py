@@ -57,7 +57,11 @@ def compile_carousel(storyboard: dict, images_by_shot: dict[int, str]) -> dict:
         if not image:
             missing.append(idx)
 
-        lines.append(text)
+        # carousel 消费侧按 `^## 段名` 切段（VAAS split_script），每段一图。
+        # 不写段名时整篇塌成单段 "main"，成片只会反复用 images[0]——「一镜一图」
+        # 静默失效。段名带镜号，供前端对齐与排错。
+        # 已知限制：台词正文若以 "## " 开头会被误切段（剧本里不是合法语法）。
+        lines.append(f"## 镜{idx}\n{text}")
         if image:
             images.append(image)
         segments.append({

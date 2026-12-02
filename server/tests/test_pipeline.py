@@ -749,3 +749,18 @@ def test_reference_ids_include_every_bound_model_sheet() -> None:
             "model_sheet_refs": ["101", "102"]}
     refs = pipeline._reference_ids(bundle, shot, pipeline._characters_by_id(bundle))
     assert refs == ["char-asset-1", "char-asset-2", "scene-asset-1"]
+
+
+def test_llm_missing_httpx_falls_back_to_deterministic(monkeypatch):
+    """缺 httpx 只该让 LLM 增强失败，不能漏出 ModuleNotFoundError 打断确定性层。
+
+    回归：`import httpx` 在 try 外，「延迟导入=仅 LLM 不可用」的注释不成立，
+    build_storyboard 只接 LLMError，端点直接 500、确定性分镜也不出。
+    """
+    import sys
+
+    monkeypatch.setenv("FD_JUCHUANG_LLM_API_KEY", "test-key")
+    monkeypatch.setitem(sys.modules, "httpx", None)
+    shots, engine = pipeline.build_storyboard(BUNDLE)
+    assert engine == "deterministic"
+    assert shots

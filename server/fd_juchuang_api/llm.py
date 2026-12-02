@@ -37,7 +37,6 @@ def chat(
     key = os.environ.get("FD_JUCHUANG_LLM_API_KEY", "").strip()
     if not key:
         return None
-    import httpx  # 延迟导入：环境缺 httpx 时仅 LLM 增强不可用，确定性层不受影响
 
     base = os.environ.get("FD_JUCHUANG_LLM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
     payload: dict[str, Any] = {
@@ -47,6 +46,9 @@ def chat(
         "max_tokens": max_tokens,
     }
     try:
+        # 延迟导入放在 try 内：环境缺 httpx 时也只让 LLM 增强失败（转 LLMError，
+        # 调用方回退确定性层），不能把 ModuleNotFoundError 漏出去。
+        import httpx
         resp = httpx.post(
             f"{base}/chat/completions",
             json=payload,

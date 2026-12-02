@@ -32,9 +32,9 @@ def now() -> str:
 
 
 def connect(db_path: str | None = None) -> sqlite3.Connection:
-    path = db_path or os.environ.get("FD_JUCHUANG_DB", "")
+    path = db_path or (os.environ.get("FD_JUCHUANG_DB") or "").strip()
     if not path:
-        path = str(Path.home() / ".juchuang" / "app.db")
+        path = str(Path.home() / ".fd-juchuang" / "juchuang.db")
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)

@@ -709,3 +709,16 @@ def test_scene_length_balance_flags_below_0_4x_median_for_small_median(env):
     finally:
         conn.close()
     assert any(p["rule_id"] == "rhythm.scene_length_balance" for p in _problems(a, "rhythm"))
+
+
+def test_parenthetical_single_side_paren_is_flagged(env):
+    """rubric：括号说明不得自带括号；只带一侧（或混用）也会导出双括号，必须判。"""
+    pid = 13
+    ids = _setup_project(pid=pid)
+    _add_scene(pid, 1, "第一场", [("陈守拙", "别走。", "（冷笑")], ids["characters"])
+    conn = _conn()
+    try:
+        a = quality.assess_episode(conn, pid, episode=1, persist=False)
+    finally:
+        conn.close()
+    assert any(p["rule_id"] == "format.parenthetical_syntax" for p in _problems(a, "format"))

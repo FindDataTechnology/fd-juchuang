@@ -1570,9 +1570,7 @@ def _assess_format(builder: _DimBuilder, script: dict) -> None:
         if not raw.strip():
             entry.add("括号说明为空", location=location, evidence="parenthetical 为空串")
             continue
-        if (raw.strip().startswith("(") and raw.strip().endswith(")")) or (
-            raw.strip().startswith("（") and raw.strip().endswith("）")
-        ):
+        if raw.strip().startswith(("(", "（")) or raw.strip().endswith((")", "）")):
             entry.add(
                 "括号说明自带括号，Fountain 导出会重复包裹",
                 location=location, evidence=raw,

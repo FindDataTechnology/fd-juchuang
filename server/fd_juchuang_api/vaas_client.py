@@ -369,6 +369,8 @@ def usage_summary(owner: str | None = None, since: str | None = None,
             doc = json.loads(r.read().decode("utf-8", "replace"))
     except Exception:  # noqa: BLE001 —— 上游用量读不到不该影响 /usage 主流程
         return {"available": False, "items": []}
+    if not isinstance(doc, dict) or not isinstance(doc.get("items") or [], list):
+        return {"available": False, "items": []}
     items = doc.get("items") or []
     if isinstance(owner, str) and owner:
         items = [row for row in items if row.get("owner") == owner]

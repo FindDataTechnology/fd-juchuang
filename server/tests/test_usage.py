@@ -35,3 +35,25 @@ def test_usage_exposes_render(client):
     d = client.get("/api/v1/pipeline/usage").json()
     assert d["render"]["used"] == 1
     assert d["render"]["cap"] == 0
+
+
+def test_upstream_non_object_payload_degrades(client, monkeypatch):
+    """上游返回合法 JSON 但非对象（/usage/summary 空响应可为 []）时，
+    只读透传不得 500——与 available=False 的其他失败路径同形，local 不受影响。"""
+    from fd_juchuang_api import vaas_client
+
+    class _Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self):
+            return b"[]"
+
+    monkeypatch.setattr(vaas_client, "_config", lambda: ("http://x/mcp", "tok"))
+    monkeypatch.setattr(vaas_client.urllib.request, "urlopen", lambda *a, **k: _Resp())
+    r = client.get("/api/v1/pipeline/usage")
+    assert r.status_code == 200
+    assert r.json()["upstream"] == {"available": False, "items": []}

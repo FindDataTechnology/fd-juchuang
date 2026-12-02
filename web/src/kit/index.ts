@@ -33,10 +33,8 @@ export type {
   ClassValue,
 } from './primitives/index'
 
-// 站点接待副驾（openspec: line-reception-copilot）：一行 loader 接入，
-// 宿主声明上下文与导航白名单，协议全在 copilot.js 里。
-export { SiteCopilot } from './site-copilot/SiteCopilot'
-export type { SiteCopilotProps } from './site-copilot/SiteCopilot'
+// 站点接待副驾：发布包实现，宿主只注入 Vite env / router（见 SiteCopilotMount）。
+export { SiteCopilotMount } from './site-copilot/SiteCopilotMount'
 
 // 站点页脚（门面家具）：品牌名/定位经 props 注入，双备案号写死。
 export { SiteFooter } from './shell/SiteFooter'

@@ -893,6 +893,13 @@ def restore_version(pid: int, vid: int, user_id: str = Depends(require_user)) ->
         scenes = snap.get("scenes", [])
         try:
             conn.execute("BEGIN")
+            # 快照里没有的场次会被删掉；rowid 会复用，先按旧 id 清掉
+            # pipeline 侧悬挂行（与 delete_scene/delete_project 同一不变量）。
+            keep = {int(s["id"]) for s in scenes}
+            stale = [int(r["id"]) for r in conn.execute(
+                "SELECT id FROM scenes WHERE project_id=?", (pid,)).fetchall()
+                if int(r["id"]) not in keep]
+            _clear_pipeline_refs(conn, stale)
             # 先删场次（级联删台词——台词 FK 引用角色），再删角色，避免 FK 违例
             conn.execute("DELETE FROM scenes WHERE project_id=?", (pid,))
             conn.execute("DELETE FROM characters WHERE project_id=?", (pid,))

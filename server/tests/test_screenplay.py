@@ -464,3 +464,51 @@ def test_deleted_scene_clears_stale_storyboard_for_reused_rowid(client):
             assert n == 0, f"{table}.{col}={sid_} 残留 {n} 行（会挂到新场次）"
     finally:
         conn.close()
+
+
+def test_restore_clears_stale_storyboard_for_reused_rowid(client):
+    """回滚到旧版本也必须清掉被删场次的 pipeline 悬挂行。
+
+    回归：restore 先删全部 scenes 再按快照重放，旧 id 复用；被快照丢弃的
+    场次留下的 storyboard/shot_image/promptset 会挂到下一个新场次上。
+    """
+    from fd_juchuang_api import pipeline
+
+    proj = _mk_project(client)
+    pid = proj["id"]
+    scene_a = _mk_scene(client, pid)
+    ver = client.post(f"/api/v1/screenplay/projects/{pid}/versions", headers=A)
+    assert ver.status_code in (200, 201), ver.text
+    vid = ver.json()["id"]
+
+    scene_b = _mk_scene(client, pid)
+    sid_b = scene_b["id"]
+    assert sid_b != scene_a["id"]
+
+    conn = pipeline.connect()
+    try:
+        pipeline.migrate(conn)
+        conn.execute("INSERT INTO storyboard (scene_id, idx, shot) VALUES (?, 1, '{}')", (sid_b,))
+        conn.execute(
+            "INSERT INTO shot_image (scene_id, shot_idx, asset_id, idempotency_key)"
+            " VALUES (?, 1, 'old-asset', 'k1')", (sid_b,))
+        conn.execute(
+            "INSERT INTO promptset (storyboard_id, form, payload, schema_version)"
+            " VALUES (?, 'image', '{}', 'v1')", (sid_b,))
+        conn.commit()
+    finally:
+        conn.close()
+
+    r = client.post(f"/api/v1/screenplay/projects/{pid}/restore/{vid}", headers=A)
+    assert r.status_code in (200, 201), r.text
+
+    scene_c = _mk_scene(client, pid)
+    assert scene_c["id"] == sid_b, "新场次应复用被删场次的 rowid（前提成立）"
+    conn = pipeline.connect()
+    try:
+        for table, col in (("storyboard", "scene_id"), ("shot_image", "scene_id"),
+                           ("promptset", "storyboard_id")):
+            n = conn.execute(f"SELECT COUNT(*) AS n FROM {table} WHERE {col}=?", (sid_b,)).fetchone()["n"]
+            assert n == 0, f"{table}.{col}={sid_b} 残留 {n} 行（回滚后挂到新场次）"
+    finally:
+        conn.close()

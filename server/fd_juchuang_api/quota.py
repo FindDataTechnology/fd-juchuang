@@ -24,6 +24,8 @@ from datetime import datetime, timezone
 
 from fastapi import HTTPException
 
+from . import db
+
 _IMAGE, _VIDEO, _RENDER = "image", "video", "render"
 
 
@@ -56,6 +58,8 @@ def _env_int(name: str) -> int:
 
 
 def ensure(conn: sqlite3.Connection) -> None:
+    if db.is_pg():  # PG schema 由 db._ensure_pg_schema 幂等建好
+        return
     conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS gen_usage (

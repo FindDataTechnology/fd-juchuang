@@ -16,6 +16,8 @@ dependencies = [
     "pyjwt[crypto]>=2.8",
     "httpx>=0.27",
     "uvicorn",
+    # 共享 PostgreSQL 后端（FD_JUCHUANG_PG_URI 配置时走 PG；未配置回退 SQLite）。
+    "psycopg[binary]>=3.2",
 ]
 
 [project.optional-dependencies]

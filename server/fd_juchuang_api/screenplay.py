@@ -37,7 +37,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 # 与 ConflictModel 显式拒绝空白立场的意图一致。
 NonEmptyStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
-from . import fountain
+from . import db, fountain
 
 # ---- 鉴权接线（见模块 docstring） ----
 
@@ -121,10 +121,10 @@ def connect(db_path: str | None = None) -> sqlite3.Connection:
     if not path:
         path = str(Path.home() / ".fd-juchuang" / "juchuang.db")
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA foreign_keys=ON")
+    conn = db.connect(path)
+    if not db.is_pg():
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
     return conn
 
 
@@ -142,6 +142,8 @@ _EXTRA_COLUMNS: dict[str, dict[str, str]] = {
 
 
 def _ensure_columns(conn: sqlite3.Connection) -> None:
+    if db.is_pg():  # PG DDL 已含附加列
+        return
     for table, columns in _EXTRA_COLUMNS.items():
         existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
         for name, ddl in columns.items():
@@ -151,6 +153,8 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
 
 def migrate(conn: sqlite3.Connection) -> int:
     """幂等执行全部迁移脚本（DDL 自带 IF NOT EXISTS，可无限重放；不碰 user_version）。"""
+    if db.is_pg():  # PG schema 由 db._ensure_pg_schema 幂等建好
+        return len(MIGRATIONS)
     for ddl in MIGRATIONS:
         conn.executescript(ddl)
     _ensure_columns(conn)
@@ -510,8 +514,7 @@ def _clear_pipeline_refs(conn: sqlite3.Connection, scene_ids: list[int]) -> None
         return
     for table, col in (("storyboard", "scene_id"), ("shot_image", "scene_id"),
                        ("promptset", "storyboard_id")):
-        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-                        (table,)).fetchone():
+        if db.table_exists(conn, table):
             conn.executemany(f"DELETE FROM {table} WHERE {col}=?", [(i,) for i in ids])
 
 
@@ -979,9 +982,7 @@ def _normalize_scene_title(value: str | None) -> str:
 
 def _storyboard_ref_count(conn: sqlite3.Connection, pid: int) -> int:
     """分镜引用计数（storyboard 由 pipeline 模块建表，可能尚未存在）。"""
-    exists = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='storyboard'"
-    ).fetchone()
+    exists = db.table_exists(conn, "storyboard")
     if not exists:
         return 0
     row = conn.execute(
@@ -1066,9 +1067,7 @@ def _merge_parsed_document(conn: sqlite3.Connection, pid: int, parsed: dict,
         # 无外键级联，残留行会「再挂」到新场次上（静默显示旧分镜/旧图）。先按旧 id 清掉。
         _old_scene_ids = [int(e["id"]) for e in existing]
         for _tbl in ("storyboard", "shot_image"):
-            if _old_scene_ids and conn.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-                    (_tbl,)).fetchone():
+            if _old_scene_ids and db.table_exists(conn, _tbl):
                 conn.executemany(f"DELETE FROM {_tbl} WHERE scene_id=?",
                                  [(_i,) for _i in _old_scene_ids])
         conn.execute("DELETE FROM scenes WHERE project_id=?", (pid,))

@@ -36,6 +36,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+from . import db
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -174,10 +176,10 @@ def connect(db_path: str | None = None) -> sqlite3.Connection:
     if not path:
         path = str(Path.home() / ".fd-juchuang" / "juchuang.db")
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA foreign_keys=ON")
+    conn = db.connect(path)
+    if not db.is_pg():
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
     return conn
 
 
@@ -193,6 +195,8 @@ def _applied_versions(conn: sqlite3.Connection) -> dict[int, str]:
 
 def migrate(conn: sqlite3.Connection) -> int:
     """正向执行未应用的迁移，返回当前已应用版本数（幂等）。"""
+    if db.is_pg():  # PG schema 由 db._ensure_pg_schema 幂等建好
+        return len(MIGRATIONS)
     conn.executescript(MIGRATION_TABLE)
     applied = _applied_versions(conn)
     for migration in MIGRATIONS:

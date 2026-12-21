@@ -40,7 +40,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import ledger, llm, quota
+from . import db, ledger, llm, quota
 
 try:  # 正式路径：auth.py 的 require_user（含审计留痕）
     from .auth import require_user
@@ -110,13 +110,16 @@ def connect() -> sqlite3.Connection:
     path = _db_path()
     parent = os.path.dirname(os.path.abspath(path))
     os.makedirs(parent, exist_ok=True)
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
+    conn = db.connect(path)
+    if not db.is_pg():
+        conn.execute("PRAGMA journal_mode=WAL")
     migrate(conn)
     return conn
 
 
 def migrate(conn: sqlite3.Connection) -> None:
+    if db.is_pg():  # PG schema 由 db._ensure_pg_schema 幂等建好
+        return
     conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS storyboard (
@@ -1022,15 +1025,14 @@ def _build_generation_payload(storyboard_id: int, bundle: dict,
 def _current_shot_images(db_path: str, storyboard_id: int) -> dict[int, str]:
     """{shot_idx: 当前图资产 id}；无记录时返回 {}（计划里即 mode=generate）。"""
     try:
-        conn = sqlite3.connect(db_path)
-        conn.row_factory = sqlite3.Row
+        conn = db.connect(db_path)
         rows = conn.execute(
             "SELECT shot_idx, asset_id FROM shot_image WHERE scene_id = ?",
             (storyboard_id,),
         ).fetchall()
         conn.close()
         return {int(r["shot_idx"]): r["asset_id"] for r in rows if r["asset_id"]}
-    except sqlite3.Error:
+    except Exception:  # noqa: BLE001 - 表缺失/后端异常均退化为空集
         return {}
 
 

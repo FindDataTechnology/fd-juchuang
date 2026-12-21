@@ -43,6 +43,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import db
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from . import zhesi_client
@@ -199,13 +201,15 @@ def connect() -> sqlite3.Connection:
     path = os.environ.get("FD_JUCHUANG_DB", "").strip() or DEFAULT_DB_PATH
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
+    conn = db.connect(path)
+    if not db.is_pg():
+        conn.execute("PRAGMA journal_mode=WAL")
     return conn
 
 
 def migrate(conn: sqlite3.Connection) -> None:
+    if db.is_pg():  # PG schema 由 db._ensure_pg_schema 幂等建好
+        return
     conn.executescript(_STATE_DDL)
     conn.commit()
 

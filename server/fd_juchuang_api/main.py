@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import __version__
 from .kernel import router as kernel_router
+from .ops import router as ops_router
 from .ledger import router as ledger_router
 from .quality import router as quality_router
 from .screenplay import router as screenplay_router
@@ -27,6 +28,7 @@ app.include_router(screenplay_router)
 app.include_router(kernel_router)
 app.include_router(ledger_router)
 app.include_router(quality_router)
+app.include_router(ops_router)
 # pipeline 行为契约未含鉴权，挂载层统一补用户隔离（J3 交接建议）
 from fastapi import Depends  # noqa: E402
 
